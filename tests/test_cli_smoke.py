@@ -1,0 +1,201 @@
+"""End-to-end CLI smoke tests.
+
+Each test runs a subcommand through subprocess so the full import chain,
+argument parsing, and dispatch logic are exercised against real fixtures
+(or minimal synthetic data written into a tmp dir).
+
+Tests that require Akahu credentials are skipped; everything that runs
+offline (categorize, spend, budget, validate, export) is exercised.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+FIXTURES = Path(__file__).parent / "fixtures"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _run(args: list[str], cwd: Path | None = None, env_extra: dict | None = None):
+    """Run `python -m finance <args>` and return a CompletedProcess."""
+    import subprocess, os
+
+    env = os.environ.copy()
+    # Point the finance package at a fixed project root so config/data loads work.
+    if env_extra:
+        env.update(env_extra)
+
+    return subprocess.run(
+        [sys.executable, "-m", "finance"] + args,
+        capture_output=True,
+        text=True,
+        cwd=str(cwd or REPO_ROOT),
+        env=env,
+    )
+
+
+# ---------------------------------------------------------------------------
+# --version / --help (always safe)
+# ---------------------------------------------------------------------------
+
+
+def test_version_flag():
+    result = _run(["--version"])
+    assert result.returncode == 0
+    assert "finance" in result.stdout.lower()
+
+
+def test_help_flag():
+    result = _run(["--help"])
+    assert result.returncode == 0
+    assert "usage" in result.stdout.lower()
+
+
+def test_subcommand_help_spend():
+    result = _run(["spend", "--help"])
+    assert result.returncode == 0
+
+
+def test_subcommand_help_budget():
+    result = _run(["budget", "--help"])
+    assert result.returncode == 0
+
+
+def test_subcommand_help_net_worth():
+    result = _run(["net-worth", "--help"])
+    assert result.returncode == 0
+
+
+# ---------------------------------------------------------------------------
+# validate — reads config/category_rules.json; no credentials needed
+# ---------------------------------------------------------------------------
+
+
+def test_validate_exits_zero_against_shipped_config():
+    result = _run(["validate"])
+    assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# categorize + spend (offline, with real derived data on disk)
+# ---------------------------------------------------------------------------
+
+
+def test_categorize_runs_without_error(tmp_path):
+    """categorize reads raw txns, writes derived — use the real repo data if present."""
+    result = _run(["categorize"])
+    # If no data is on disk the command exits 1 with a warning; that's fine.
+    # What we're checking is it doesn't crash with an unhandled exception.
+    assert result.returncode in (0, 1), result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_spend_cycle_warns_gracefully_when_no_data(tmp_path):
+    """spend cycle with no categorised data should warn, not traceback."""
+    # Use a fresh tmp dir with empty config/data so there's nothing categorised.
+    import shutil, os
+
+    # Copy just the config directory (no raw/derived data).
+    cfg_src = REPO_ROOT / "config"
+    cfg_dst = tmp_path / "config"
+    shutil.copytree(cfg_src, cfg_dst)
+    (tmp_path / "data" / "raw").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "data" / "derived").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "data" / "snapshots").mkdir(parents=True, exist_ok=True)
+
+    result = _run(["spend", "cycle"], cwd=tmp_path)
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_spend_subcommands_no_crash():
+    """All spend sub-commands should start cleanly (exit 0 or 1, no traceback)."""
+    subcmds = [
+        ["spend"],
+        ["spend", "month"],
+        ["spend", "trend"],
+        ["spend", "uncategorised"],
+        ["spend", "by-category"],
+        ["spend", "top-merchants"],
+        ["spend", "income"],
+    ]
+    for cmd in subcmds:
+        result = _run(cmd)
+        assert result.returncode in (0, 1), f"{cmd}: unexpected exit {result.returncode}\n{result.stderr}"
+        assert "Traceback" not in result.stderr, f"{cmd} raised:\n{result.stderr}"
+
+
+def test_budget_status_no_crash():
+    result = _run(["budget"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_net_worth_no_crash():
+    result = _run(["net-worth"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_net_worth_trend_no_crash():
+    result = _run(["net-worth", "trend"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_investments_no_crash():
+    result = _run(["investments"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# export — writes CSV to stdout
+# ---------------------------------------------------------------------------
+
+
+def test_export_produces_csv_header():
+    result = _run(["export"])
+    if result.returncode == 0:
+        # If data exists, first line must be a CSV header.
+        first_line = result.stdout.splitlines()[0] if result.stdout.strip() else ""
+        assert "date" in first_line and "amount" in first_line
+    else:
+        # No categorised data — warn and exit 1, no crash.
+        assert "Traceback" not in result.stderr
+
+
+def test_export_to_file(tmp_path):
+    out_file = tmp_path / "out.csv"
+    result = _run(["export", "--out", str(out_file)])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+    if result.returncode == 0:
+        assert out_file.exists()
+        content = out_file.read_text()
+        assert "date" in content
+
+
+# ---------------------------------------------------------------------------
+# spend cat — requires a category argument
+# ---------------------------------------------------------------------------
+
+
+def test_spend_cat_no_crash():
+    result = _run(["spend", "cat", "Groceries"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# Unknown subcommand returns non-zero
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_subcommand_exits_nonzero():
+    result = _run(["not-a-real-command"])
+    assert result.returncode != 0
