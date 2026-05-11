@@ -1,0 +1,14 @@
+[
+  {
+    "_id": "acc_test_spending",
+    "name": "Spending",
+    "connection": {"name": "Co-operative Bank"},
+    "balance": {"current": 1234.56, "currency": "NZD"}
+  },
+  {
+    "_id": "acc_test_savings",
+    "name": "Savings",
+    "connection": {"name": "Co-operative Bank"},
+    "balance": {"current": 7500.00, "currency": "NZD"}
+  }
+]

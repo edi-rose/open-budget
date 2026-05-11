@@ -1,0 +1,74 @@
+[
+  {
+    "_id": "trans_001",
+    "_account": "acc_test_spending",
+    "date": "2026-04-05",
+    "description": "POS W/D COUNTDOWN WELLINGTON 1234",
+    "merchant": {"name": "Countdown"},
+    "amount": -45.20,
+    "category": {"name": "Food and Drink"}
+  },
+  {
+    "_id": "trans_002",
+    "_account": "acc_test_spending",
+    "date": "2026-04-12",
+    "description": "POS W/D NEW WORLD METRO",
+    "merchant": {"name": "New World"},
+    "amount": -89.95,
+    "category": {"name": "Food and Drink"}
+  },
+  {
+    "_id": "trans_003",
+    "_account": "acc_test_spending",
+    "date": "2026-04-15",
+    "description": "Z ENERGY 0123",
+    "merchant": {"name": "Z Energy"},
+    "amount": -72.50,
+    "category": {}
+  },
+  {
+    "_id": "trans_004",
+    "_account": "acc_test_spending",
+    "date": "2026-04-18",
+    "description": "SPOTIFY",
+    "merchant": {"name": "Spotify"},
+    "amount": -15.99,
+    "category": {}
+  },
+  {
+    "_id": "trans_005",
+    "_account": "acc_test_spending",
+    "date": "2026-04-20",
+    "description": "MERO LIMITED SALARY",
+    "merchant": {"name": "Mero Limited"},
+    "amount": 5474.82,
+    "category": {}
+  },
+  {
+    "_id": "trans_006",
+    "_account": "acc_test_spending",
+    "date": "2026-04-25",
+    "description": "UBER EATS NZ",
+    "merchant": {"name": "Uber Eats"},
+    "amount": -38.50,
+    "category": {}
+  },
+  {
+    "_id": "trans_007",
+    "_account": "acc_test_spending",
+    "date": "2026-05-02",
+    "description": "MYSTERY CAFE",
+    "merchant": {"name": "Mystery Cafe"},
+    "amount": -12.00,
+    "category": {}
+  },
+  {
+    "_id": "trans_008",
+    "_account": "acc_test_savings",
+    "date": "2026-05-03",
+    "description": "Internal transfer",
+    "merchant": {"name": ""},
+    "amount": 200.00,
+    "category": {}
+  }
+]

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finance"
+version = "0.3.0"
+description = "Personal finance pipeline: Akahu → JSON → CLI analysis. Spending-first, AI-iterable."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.32",
+    "python-dotenv>=1.0",
+    "rich>=13.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+]
+
+[project.scripts]
+finance = "finance.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["finance*"]
+exclude = ["tests*", "data*", "config*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
