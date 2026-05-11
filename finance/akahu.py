@@ -82,6 +82,16 @@ class AkahuClient:
                 time.sleep(2**attempt)
                 continue
 
+            # Respect Retry-After on 429 (rate-limit) and treat as retryable.
+            if response.status_code == 429:
+                retry_after = float(response.headers.get("Retry-After", 2**attempt))
+                logger.warning(
+                    "GET %s rate-limited (attempt %d/3); sleeping %.1fs",
+                    path, attempt + 1, retry_after,
+                )
+                time.sleep(retry_after)
+                continue
+
             # Retry 5xx; never retry 4xx (caller's fault).
             if 500 <= response.status_code < 600:
                 logger.warning(
@@ -103,6 +113,8 @@ class AkahuClient:
 
         raise AkahuError(f"GET {path} failed after 3 attempts: {last_exc}")
 
+    _MAX_PAGES = 500
+
     def _paginate(
         self, path: str, params: dict[str, str]
     ) -> Iterator[dict[str, Any]]:
@@ -120,6 +132,13 @@ class AkahuClient:
             next_cursor = cursor.get("next") if cursor else None
             if not next_cursor:
                 break
+
+            if page_count >= self._MAX_PAGES:
+                raise AkahuError(
+                    f"_paginate: exceeded {self._MAX_PAGES}-page safety cap for {path}. "
+                    "This likely indicates a bug or unexpectedly large dataset."
+                )
+
             query["cursor"] = next_cursor
 
         logger.info("Paginated %s: %d pages", path, page_count)
