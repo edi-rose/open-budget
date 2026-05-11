@@ -38,13 +38,12 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from .config import (
-    OWNER_DEFAULT,
+    _default_owner,
     display_name_for_account,
     owner_for_account,
     to_calendar_month,
     to_pay_cycle,
 )
-
 
 # ---------------------------------------------------------------------------
 # Accounts
@@ -121,7 +120,7 @@ def normalise_transactions(
             "date": txn_date.isoformat() if txn_date else "",
             "calendar_month": to_calendar_month(txn_date) if txn_date else "",
             "pay_cycle": to_pay_cycle(txn_date) if txn_date else "",
-            "owner": acc.get("owner", OWNER_DEFAULT),
+            "owner": acc.get("owner", _default_owner()),
             "account_id": acc_id,
             "account": acc.get("display_name", ""),
             "description": txn.get("description", "") or "",

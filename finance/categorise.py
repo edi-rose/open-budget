@@ -228,11 +228,49 @@ def apply_rules(
 SALARY_CATEGORY = "Income > Salary"
 
 
+def _cycles_for_owner(
+    transactions: list[dict[str, Any]],
+    owner: str,
+    salary_category: str,
+) -> list[tuple[str, str]] | None:
+    """Return sorted [(pay_date, cycle_label)] for one owner, or None if no salary."""
+    pay_dates = sorted(
+        t["date"][:10]
+        for t in transactions
+        if (
+            t.get("final_category") == salary_category
+            and t.get("date")
+            and t.get("owner") == owner
+        )
+    )
+    if not pay_dates:
+        return None
+    return [(pd, pd[:7]) for pd in pay_dates]
+
+
+def _stamp_cycle(txn: dict[str, Any], cycles: list[tuple[str, str]]) -> dict[str, Any]:
+    """Return a copy of *txn* with pay_cycle set from *cycles*."""
+    date_str = (txn.get("date") or "")[:10]
+    label = cycles[0][1]   # default: before first pay → first cycle
+    for pay_date, cycle_label in cycles:
+        if date_str >= pay_date:
+            label = cycle_label
+        else:
+            break
+    new = dict(txn)
+    new["pay_cycle"] = label
+    return new
+
+
 def assign_pay_cycles_from_salary(
     transactions: list[dict[str, Any]],
     salary_category: str = SALARY_CATEGORY,
 ) -> list[dict[str, Any]]:
     """Re-stamp pay_cycle on every transaction using actual salary pay dates.
+
+    Each owner's salary stream is processed independently, so two people with
+    different pay rhythms (e.g. fortnightly on different schedules) each get
+    their own cycle boundaries.
 
     Rather than a fixed day-of-month rule, each cycle starts the day salary
     lands in the account (determined by transactions categorised as
@@ -241,48 +279,39 @@ def assign_pay_cycles_from_salary(
     Example: paid 2026-04-18 → all transactions from 2026-04-18 up to (but not
     including) the next pay date belong to cycle "2026-04".
 
-    Transactions before the first pay date on record are assigned to the
-    earliest known cycle.
+    Transactions before the first pay date on record for an owner are assigned
+    to that owner's earliest known cycle.
 
-    If no salary transactions are found the input is returned unchanged so the
-    fixed-date fallback from transform.py remains in effect.
+    If no salary transactions are found for any owner, the input is returned
+    unchanged so the fixed-date fallback from transform.py remains in effect.
     """
-    pay_events = sorted(
-        (t["date"][:10] for t in transactions
-         if t.get("final_category") == salary_category and t.get("date")),
-    )
-    if not pay_events:
+    owners = sorted({t.get("owner", "") for t in transactions if t.get("owner")})
+
+    # Build per-owner cycle maps; skip owners without salary data.
+    owner_cycles: dict[str, list[tuple[str, str]]] = {}
+    for owner in owners:
+        cycles = _cycles_for_owner(transactions, owner, salary_category)
+        if cycles:
+            owner_cycles[owner] = cycles
+
+    if not owner_cycles:
         logger.debug("assign_pay_cycles_from_salary: no salary transactions found, skipping.")
         return transactions
 
-    # Build a sorted list of (pay_date_str, cycle_label) pairs.
-    # cycle_label = "YYYY-MM" of the pay date itself.
-    cycles = [(pd, pd[:7]) for pd in pay_events]
+    for owner, cycles in owner_cycles.items():
+        logger.debug(
+            "assign_pay_cycles_from_salary: owner=%s, %d pay events → cycles %s",
+            owner, len(cycles), [c[1] for c in cycles],
+        )
 
     out: list[dict[str, Any]] = []
     for txn in transactions:
-        date_str = (txn.get("date") or "")[:10]
-        if not date_str:
+        owner = txn.get("owner", "")
+        if not txn.get("date") or owner not in owner_cycles:
             out.append(txn)
             continue
+        out.append(_stamp_cycle(txn, owner_cycles[owner]))
 
-        # Find the most recent pay on or before this transaction's date.
-        label = cycles[0][1]          # default: before any pay → first cycle
-        for pay_date, cycle_label in cycles:
-            if date_str >= pay_date:
-                label = cycle_label
-            else:
-                break                 # list is sorted; no need to scan further
-
-        new = dict(txn)
-        new["pay_cycle"] = label
-        out.append(new)
-
-    logger.debug(
-        "assign_pay_cycles_from_salary: %d pay events → cycles %s",
-        len(cycles),
-        [c[1] for c in cycles],
-    )
     return out
 
 

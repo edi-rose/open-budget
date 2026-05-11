@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
-
 from finance.categorise import (
     IGNORED_LABEL,
     Rule,
     apply_rules,
     assign_pay_cycles_from_salary,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -144,6 +141,66 @@ def test_no_salary_preserves_existing_pay_cycle_field():
     txns[0]["pay_cycle"] = "2026-04"
     out = assign_pay_cycles_from_salary(txns)
     assert out[0]["pay_cycle"] == "2026-04"
+
+
+# ---------------------------------------------------------------------------
+# assign_pay_cycles_from_salary — multi-owner
+# ---------------------------------------------------------------------------
+
+
+def test_two_owners_independent_cycles():
+    """Each owner's transactions are bucketed by their own salary dates."""
+    txns = [
+        _salary("edi_pay1", "2026-03-20", owner="edi"),
+        _make_txn("edi_t1", "2026-03-22", -10, owner="edi"),
+        _salary("edi_pay2", "2026-04-18", owner="edi"),
+        _make_txn("edi_t2", "2026-04-20", -20, owner="edi"),
+        # Tyla is paid on a different schedule
+        _salary("tyla_pay1", "2026-04-01", owner="tyla"),
+        _make_txn("tyla_t1", "2026-04-05", -15, owner="tyla"),
+        _salary("tyla_pay2", "2026-04-29", owner="tyla"),
+        _make_txn("tyla_t2", "2026-05-01", -25, owner="tyla"),
+    ]
+    out = {t["id"]: t for t in assign_pay_cycles_from_salary(txns)}
+
+    # Edi's cycle boundaries come from Edi's salary dates
+    assert out["edi_t1"]["pay_cycle"] == "2026-03"
+    assert out["edi_t2"]["pay_cycle"] == "2026-04"
+
+    # Tyla's cycle boundaries come from Tyla's salary dates
+    assert out["tyla_t1"]["pay_cycle"] == "2026-04"
+    assert out["tyla_t2"]["pay_cycle"] == "2026-04"
+
+
+def test_owner_without_salary_is_not_restamped():
+    """An owner with no salary transactions keeps whatever pay_cycle was set."""
+    txns = [
+        _salary("edi_pay1", "2026-04-18", owner="edi"),
+        _make_txn("edi_t1", "2026-04-20", -10, owner="edi"),
+        _make_txn("joint_t1", "2026-04-20", -50, owner="joint"),
+    ]
+    txns[-1]["pay_cycle"] = "2026-04-fixed"
+
+    out = {t["id"]: t for t in assign_pay_cycles_from_salary(txns)}
+
+    # Edi gets stamped normally
+    assert out["edi_t1"]["pay_cycle"] == "2026-04"
+    # Joint account retains its existing value because joint has no salary
+    assert out["joint_t1"]["pay_cycle"] == "2026-04-fixed"
+
+
+def test_two_owners_one_has_salary_other_passthrough():
+    """Only owners with salary events are restamped; others pass through unchanged."""
+    txns = [
+        _salary("edi_pay1", "2026-03-20", owner="edi"),
+        _make_txn("edi_t1", "2026-03-22", -10, owner="edi"),
+        _make_txn("shared1", "2026-03-25", -5, owner="shared"),
+    ]
+    txns[-1]["pay_cycle"] = "original"
+    out = {t["id"]: t for t in assign_pay_cycles_from_salary(txns)}
+
+    assert out["edi_t1"]["pay_cycle"] == "2026-03"
+    assert out["shared1"]["pay_cycle"] == "original"
 
 
 # ---------------------------------------------------------------------------

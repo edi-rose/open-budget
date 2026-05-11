@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -11,13 +10,12 @@ import pytest
 
 from finance.budget import (
     BudgetStatus,
+    budgets_for_owner,
     calendar_period_progress,
     cycle_period_progress,
-    default_period_value,
     load_budgets,
     status_for_period,
 )
-
 
 # ---------------------------------------------------------------------------
 # calendar_period_progress
@@ -203,3 +201,90 @@ def test_budget_status_dataclass():
 def test_budget_status_zero_budget():
     b = BudgetStatus(category="Travel", budget=0.0, spent=0.0)
     assert b.pct_used == 0.0
+
+
+# ---------------------------------------------------------------------------
+# budgets_for_owner
+# ---------------------------------------------------------------------------
+
+
+def test_budgets_for_owner_global_only():
+    """When there are no owner-specific keys, all global budgets are returned."""
+    budgets = {"Groceries": 800.0, "Transport": 200.0}
+    result = budgets_for_owner(budgets, "edi")
+    assert result == {"Groceries": 800.0, "Transport": 200.0}
+
+
+def test_budgets_for_owner_specific_overrides_global():
+    budgets = {"Groceries": 800.0, "Groceries:edi": 400.0, "Groceries:tyla": 400.0}
+    edi = budgets_for_owner(budgets, "edi")
+    tyla = budgets_for_owner(budgets, "tyla")
+    assert edi == {"Groceries": 400.0}
+    assert tyla == {"Groceries": 400.0}
+
+
+def test_budgets_for_owner_mixed():
+    """Category with owner key + category without owner key."""
+    budgets = {
+        "Groceries": 800.0,
+        "Eating Out": 300.0,
+        "Eating Out:edi": 150.0,
+    }
+    result = budgets_for_owner(budgets, "edi")
+    assert result["Eating Out"] == 150.0   # owner-specific wins
+    assert result["Groceries"] == 800.0    # global fallback
+
+
+def test_budgets_for_owner_unknown_owner_falls_back_to_global():
+    budgets = {"Groceries": 800.0, "Groceries:edi": 400.0}
+    result = budgets_for_owner(budgets, "joint")
+    assert result == {"Groceries": 800.0}
+
+
+# ---------------------------------------------------------------------------
+# status_for_period with owner filter
+# ---------------------------------------------------------------------------
+
+
+def _make_owned_txn(
+    amount: float,
+    category: str,
+    owner: str,
+    *,
+    calendar_month: str = "2026-04",
+    pay_cycle: str = "2026-04",
+) -> dict:
+    top = category.split(" > ")[0]
+    return {
+        "amount": amount,
+        "final_category": category,
+        "final_category_top": top,
+        "category_source": "rule",
+        "calendar_month": calendar_month,
+        "pay_cycle": pay_cycle,
+        "owner": owner,
+    }
+
+
+def test_status_for_period_owner_filter():
+    txns = [
+        _make_owned_txn(-100.0, "Groceries", "edi"),
+        _make_owned_txn(-200.0, "Groceries", "tyla"),
+    ]
+    budgets = {"Groceries:edi": 500.0, "Groceries:tyla": 500.0}
+    edi_rows = status_for_period(txns, budgets, period="calendar",
+                                 period_value="2026-04", owner="edi")
+    tyla_rows = status_for_period(txns, budgets, period="calendar",
+                                  period_value="2026-04", owner="tyla")
+    assert edi_rows[0].spent == pytest.approx(100.0)
+    assert tyla_rows[0].spent == pytest.approx(200.0)
+
+
+def test_status_for_period_no_owner_excludes_owner_keyed_budgets():
+    """Without an owner filter, owner-scoped budget keys are excluded."""
+    txns = [_make_owned_txn(-150.0, "Groceries", "edi")]
+    budgets = {"Groceries": 800.0, "Groceries:edi": 400.0}
+    rows = status_for_period(txns, budgets, period="calendar", period_value="2026-04")
+    by_cat = {r.category: r for r in rows}
+    assert "Groceries" in by_cat
+    assert by_cat["Groceries"].budget == pytest.approx(800.0)   # global, not owner key

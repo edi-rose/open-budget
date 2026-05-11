@@ -13,14 +13,26 @@ Layout (under `data/`):
             YYYY-MM-DD.json                 # list[BalanceSnapshot]
     derived/
         transactions_categorised.json       # list[Transaction] with `final_category`
+
+Schema versioning
+-----------------
+Every file this module writes is wrapped in an envelope::
+
+    {"_schema": 1, "records": [...]}
+
+The ``_load_records`` helper unwraps the envelope on read and also accepts
+legacy plain-list files (schema 0) so existing data continues to load
+without a migration step.  If a future schema change is incompatible, bump
+``SCHEMA_VERSION`` and add a migration branch in ``_load_records``.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .config import (
     ACCOUNTS_FILE,
@@ -36,6 +48,53 @@ from .transform import group_transactions_by_month
 
 logger = logging.getLogger(__name__)
 
+SCHEMA_VERSION = 1
+
+
+# ---------------------------------------------------------------------------
+# Schema envelope helpers
+# ---------------------------------------------------------------------------
+
+
+def _wrap(records: list[Any]) -> dict[str, Any]:
+    """Wrap a list of records in the versioned envelope."""
+    return {"_schema": SCHEMA_VERSION, "records": records}
+
+
+def _load_records(path: Path) -> list[Any] | None:
+    """Read a JSON file and return the inner record list.
+
+    Handles:
+    - Missing file → None
+    - Legacy plain list (schema 0) → returned as-is with a debug log
+    - Versioned envelope ``{"_schema": N, "records": [...]}`` → inner list
+    - Unknown shape → RuntimeError
+    """
+    raw = read_json(path)
+    if raw is None:
+        return None
+
+    if isinstance(raw, list):
+        # Legacy plain-list file written before schema versioning.
+        logger.debug("_load_records: %s has no schema stamp (treating as schema 0)", path.name)
+        return raw
+
+    if isinstance(raw, dict):
+        schema = raw.get("_schema")
+        records = raw.get("records")
+        if not isinstance(records, list):
+            raise RuntimeError(
+                f"{path}: expected 'records' list in schema envelope, got {type(records).__name__}"
+            )
+        if schema != SCHEMA_VERSION:
+            logger.warning(
+                "_load_records: %s has schema %s, expected %s — loading anyway",
+                path.name, schema, SCHEMA_VERSION,
+            )
+        return records
+
+    raise RuntimeError(f"{path}: unexpected top-level type {type(raw).__name__}, expected list or dict")
+
 
 # ---------------------------------------------------------------------------
 # Accounts
@@ -43,17 +102,15 @@ logger = logging.getLogger(__name__)
 
 
 def save_accounts(accounts: list[dict[str, Any]]) -> None:
-    write_json(ACCOUNTS_FILE, accounts)
+    write_json(ACCOUNTS_FILE, _wrap(accounts))
     logger.info("Wrote %d accounts → %s", len(accounts), ACCOUNTS_FILE)
 
 
 def load_accounts() -> list[dict[str, Any]]:
-    data = read_json(ACCOUNTS_FILE)
-    if data is None:
+    records = _load_records(ACCOUNTS_FILE)
+    if records is None:
         return []
-    if not isinstance(data, list):
-        raise RuntimeError(f"{ACCOUNTS_FILE} must be a JSON list")
-    return data
+    return records
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +124,7 @@ def save_transactions_for_month(yyyymm: str, transactions: list[dict[str, Any]])
     Caller is responsible for stable sorting.
     """
     path = TRANSACTIONS_DIR / f"{yyyymm}.json"
-    write_json(path, transactions)
+    write_json(path, _wrap(transactions))
     logger.info("Wrote %d transactions → %s", len(transactions), path.name)
     return path
 
@@ -101,10 +158,10 @@ def load_transactions(months: Iterable[str] | None = None) -> list[dict[str, Any
     for path in files:
         if not path.exists():
             continue
-        data = read_json(path)
-        if not isinstance(data, list):
-            raise RuntimeError(f"{path} must be a JSON list")
-        out.extend(data)
+        records = _load_records(path)
+        if records is None:
+            continue
+        out.extend(records)
 
     out.sort(key=lambda t: (t.get("date", ""), t.get("id", "")))
     return out
@@ -125,9 +182,7 @@ def upsert_transactions_in_month(
     Returns the number of rows in the file after the merge.
     """
     path = TRANSACTIONS_DIR / f"{yyyymm}.json"
-    existing = read_json(path) or []
-    if not isinstance(existing, list):
-        raise RuntimeError(f"{path} must be a JSON list")
+    existing = _load_records(path) or []
 
     by_id = {t["id"]: t for t in existing if t.get("id")}
     for t in new_transactions:
@@ -146,7 +201,7 @@ def upsert_transactions_in_month(
 
 def save_balance_snapshot(snapshot_date: date, snapshot: list[dict[str, Any]]) -> Path:
     path = BALANCES_DIR / f"{snapshot_date.isoformat()}.json"
-    write_json(path, snapshot)
+    write_json(path, _wrap(snapshot))
     logger.info("Wrote %d balance rows → %s", len(snapshot), path.name)
     return path
 
@@ -156,9 +211,9 @@ def load_all_balance_snapshots() -> list[dict[str, Any]]:
         return []
     out: list[dict[str, Any]] = []
     for path in sorted(BALANCES_DIR.glob("*.json")):
-        data = read_json(path)
-        if isinstance(data, list):
-            out.extend(data)
+        records = _load_records(path)
+        if records is not None:
+            out.extend(records)
     return out
 
 
@@ -168,17 +223,15 @@ def load_all_balance_snapshots() -> list[dict[str, Any]]:
 
 
 def save_categorised(transactions: list[dict[str, Any]]) -> None:
-    write_json(CATEGORISED_FILE, transactions)
+    write_json(CATEGORISED_FILE, _wrap(transactions))
     logger.info("Wrote %d categorised transactions → %s", len(transactions), CATEGORISED_FILE)
 
 
 def load_categorised() -> list[dict[str, Any]]:
-    data = read_json(CATEGORISED_FILE)
-    if data is None:
+    records = _load_records(CATEGORISED_FILE)
+    if records is None:
         return []
-    if not isinstance(data, list):
-        raise RuntimeError(f"{CATEGORISED_FILE} must be a JSON list")
-    return data
+    return records
 
 
 # ---------------------------------------------------------------------------

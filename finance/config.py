@@ -113,7 +113,13 @@ def setup_logging(level: str = "INFO") -> None:
 #
 # Run `finance accounts` to discover IDs, then edit this file.
 
-OWNER_DEFAULT = "edi"
+def _default_owner() -> str:
+    """Return the default owner, configurable via FINANCE_DEFAULT_OWNER env var."""
+    import os
+    return os.environ.get("FINANCE_DEFAULT_OWNER", "edi")
+
+
+OWNER_DEFAULT = _default_owner()
 
 
 def load_account_map() -> dict[str, dict[str, str]]:
@@ -138,7 +144,9 @@ def owner_for_account(account_id: str, account_map: dict[str, dict[str, str]] | 
     if account_map is None:
         account_map = load_account_map()
     entry = account_map.get(account_id) or {}
-    return entry.get("owner", OWNER_DEFAULT)
+    # Use _default_owner() at call time so FINANCE_DEFAULT_OWNER is respected
+    # even if the env var is set after the module was first imported.
+    return entry.get("owner", _default_owner())
 
 
 def display_name_for_account(account_id: str, fallback: str, account_map: dict[str, dict[str, str]] | None = None) -> str:

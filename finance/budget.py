@@ -16,16 +16,16 @@ Budget shape (config/budgets.json):
 from __future__ import annotations
 
 import calendar
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, timedelta
-from typing import Any, Iterable
+from datetime import date
+from typing import Any
 
 from .config import (
     BUDGETS_FILE,
     current_pay_cycle,
     read_json,
     to_calendar_month,
-    to_pay_cycle,
 )
 from .spending import filter_by_calendar_month, filter_by_pay_cycle, is_spend
 
@@ -51,7 +51,14 @@ class BudgetStatus:
 
 
 def load_budgets(path=BUDGETS_FILE) -> tuple[dict[str, float], str]:
-    """Return ({category: amount}, default_period)."""
+    """Return ({category: amount}, default_period).
+
+    Supports per-owner budget keys of the form ``"Groceries:edi": 200``.
+    These are included alongside the global keys and can be passed to
+    ``status_for_period`` with an *owner* filter.  Global keys (no colon
+    suffix) are preserved unchanged so callers that do not need per-owner
+    breakdown continue to work without modification.
+    """
     raw = read_json(path)
     if raw is None:
         return {}, "calendar"
@@ -67,6 +74,34 @@ def load_budgets(path=BUDGETS_FILE) -> tuple[dict[str, float], str]:
     return budgets, period
 
 
+def budgets_for_owner(budgets: dict[str, float], owner: str) -> dict[str, float]:
+    """Return the effective budget amounts for a specific owner.
+
+    Resolution order for each base category:
+
+    1. ``"Category:owner"`` key — owner-specific override.
+    2. ``"Category"`` key — global fallback.
+
+    Only categories that have at least one entry (global or owner-specific)
+    are included in the result.  The returned dict uses plain category names
+    as keys (no owner suffix), making it a drop-in replacement for the raw
+    ``budgets`` dict in ``status_for_period``.
+    """
+    # Collect all base categories (stripping any ":owner" suffix).
+    base_cats: set[str] = set()
+    for k in budgets:
+        base_cats.add(k.split(":")[0])
+
+    result: dict[str, float] = {}
+    for cat in sorted(base_cats):
+        owner_key = f"{cat}:{owner}"
+        if owner_key in budgets:
+            result[cat] = budgets[owner_key]
+        elif cat in budgets:
+            result[cat] = budgets[cat]
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Status computation
 # ---------------------------------------------------------------------------
@@ -78,24 +113,36 @@ def status_for_period(
     *,
     period: str,
     period_value: str,
+    owner: str | None = None,
 ) -> list[BudgetStatus]:
-    """Compute spent per category for a single period (`calendar` or `cycle`)."""
-    if period == "cycle":
-        slice_ = filter_by_pay_cycle(txns, period_value)
-    else:
-        slice_ = filter_by_calendar_month(txns, period_value)
+    """Compute spent per category for a single period (`calendar` or `cycle`).
 
-    spent_by_cat: dict[str, float] = {cat: 0.0 for cat in budgets}
+    If *owner* is given, only transactions belonging to that owner are counted
+    and the budget amounts are resolved via :func:`budgets_for_owner`.
+    """
+    txns_list = list(txns)
+    if period == "cycle":
+        slice_ = filter_by_pay_cycle(txns_list, period_value)
+    else:
+        slice_ = filter_by_calendar_month(txns_list, period_value)
+
+    effective_budgets = budgets_for_owner(budgets, owner) if owner else {
+        k: v for k, v in budgets.items() if ":" not in k
+    }
+
+    spent_by_cat: dict[str, float] = {cat: 0.0 for cat in effective_budgets}
     for t in slice_:
         if not is_spend(t):
+            continue
+        if owner and t.get("owner") != owner:
             continue
         top = t.get("final_category_top", "Uncategorised") or "Uncategorised"
         if top in spent_by_cat:
             spent_by_cat[top] += -float(t.get("amount", 0.0))
 
     rows = [
-        BudgetStatus(category=cat, budget=budgets[cat], spent=round(spent_by_cat[cat], 2))
-        for cat in budgets
+        BudgetStatus(category=cat, budget=effective_budgets[cat], spent=round(spent_by_cat[cat], 2))
+        for cat in effective_budgets
     ]
     rows.sort(key=lambda r: -r.pct_used)
     return rows
