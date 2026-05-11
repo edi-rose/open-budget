@@ -355,6 +355,128 @@ def net_worth_totals(snapshot: list[dict[str, Any]]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def investment_return_summary(
+    current_balance: float,
+    stats: dict[str, Any] | None,
+    ledger_total: float,
+    anchor_bal: float | None,
+    anchor_date: str | None,
+) -> dict[str, Any] | None:
+    """Compute gain/loss for a single investment account — pure, no rendering.
+
+    Selects the best available basis in order of preference:
+
+    1. **Ledger beats snapshot** — if a ledger total exists *and* the snapshot
+       anchor balance looks like it predates significant contributions
+       (anchor_bal ≤ 1.5 × ledger_total), treat the ledger total as the full
+       cost basis.
+    2. **Snapshot + post-anchor ledger** — if there's an anchor snapshot *and*
+       post-anchor transactions, combine them.
+    3. **Transaction history only** — no anchor but transaction stats exist.
+    4. Returns ``None`` when there is insufficient data to compute a return.
+
+    Return dict keys::
+
+        method          "ledger" | "snapshot_ledger" | "history"
+        title           human-readable table title string
+        basis           float  cost basis used
+        current         float  current_balance (passed through)
+        gain            float  current - basis
+        gain_pct        float  100 * gain / basis  (0.0 if basis == 0)
+        rows            list[tuple[str, float | str]]  (label, raw-value) pairs
+                        where raw-value is a float for money amounts or a str
+                        for meta info like a date-range note
+    """
+    if anchor_bal is not None:
+        if ledger_total > 0 and anchor_bal <= ledger_total * 1.5:
+            # Branch 1: full ledger basis
+            basis = ledger_total
+            gain = round(current_balance - basis, 2)
+            gain_pct = round(100 * gain / basis, 1) if basis else 0.0
+            return {
+                "method": "ledger",
+                "title": "Contributions (from ledger)",
+                "basis": basis,
+                "current": current_balance,
+                "gain": gain,
+                "gain_pct": gain_pct,
+                "rows": [
+                    ("Total contributed (ledger)", ledger_total),
+                    ("Current value", current_balance),
+                    ("Gain / loss", gain),
+                ],
+            }
+        else:
+            # Branch 2: snapshot anchor + post-anchor ledger contributions
+            post_snap_ledger = (stats["net_since"] if (ledger_total > 0 and stats) else 0.0)
+            basis = anchor_bal + (post_snap_ledger if stats else 0.0)
+            gain = round(current_balance - basis, 2)
+            gain_pct = round(100 * gain / basis, 1) if basis else 0.0
+            rows: list[tuple[str, float | str]] = [
+                ("Value at anchor", anchor_bal),
+                ("Contributed since", stats["contributed"] if stats else 0.0),
+                ("Withdrawn since", stats["withdrawn"] if stats else 0.0),
+                ("Current value", current_balance),
+                (f"Return since {anchor_date}", gain),
+            ]
+            if stats and stats["txn_count"]:
+                date_range = f"{stats['first_date']} → {stats['last_date']}"
+                rows.append(("Transactions", f"{stats['txn_count']}  ({date_range})"))
+            return {
+                "method": "snapshot_ledger",
+                "title": f"Contributions (since {anchor_date})",
+                "basis": basis,
+                "current": current_balance,
+                "gain": gain,
+                "gain_pct": gain_pct,
+                "rows": rows,
+            }
+
+    if ledger_total > 0:
+        # Branch 1 (no snapshot): full ledger basis
+        basis = ledger_total
+        gain = round(current_balance - basis, 2)
+        gain_pct = round(100 * gain / basis, 1) if basis else 0.0
+        return {
+            "method": "ledger",
+            "title": "Contributions (from ledger)",
+            "basis": basis,
+            "current": current_balance,
+            "gain": gain,
+            "gain_pct": gain_pct,
+            "rows": [
+                ("Total contributed (ledger)", ledger_total),
+                ("Current value", current_balance),
+                ("Gain / loss", gain),
+            ],
+        }
+
+    if stats and stats.get("txn_count", 0) > 0:
+        # Branch 3: transaction history only
+        net = stats["net_since"]
+        gain = round(current_balance - net, 2)
+        gain_pct = round(100 * gain / net, 1) if net else 0.0
+        date_range = f"{stats['first_date']} → {stats['last_date']}"
+        return {
+            "method": "history",
+            "title": "Contributions (from bank history)",
+            "basis": net,
+            "current": current_balance,
+            "gain": gain,
+            "gain_pct": gain_pct,
+            "rows": [
+                ("Contributed in", stats["contributed"]),
+                ("Withdrawn out", stats["withdrawn"]),
+                ("Net deposited", net),
+                ("Current value", current_balance),
+                ("Gain / loss", gain),
+                ("Transactions", f"{stats['txn_count']}  ({date_range})"),
+            ],
+        }
+
+    return None
+
+
 def load_snapshot_series(all_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Collapse all balance rows into one summary row per snapshot date.
 

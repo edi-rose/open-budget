@@ -8,11 +8,19 @@ from ..config import Config
 from ..reporters import console, fmt_money, render_table, warn
 
 
+def _gain_str(gain: float, gain_pct: float) -> str:
+    """Format a gain/loss amount with colour markup."""
+    if gain >= 0:
+        return f"[green]+{fmt_money(gain)} (+{gain_pct}%)[/green]"
+    return f"[red]{fmt_money(gain)} ({gain_pct}%)[/red]"
+
+
 def cmd_investments(args: argparse.Namespace, config: Config) -> int:
     from ..net_worth import (
         contributions_by_account,
         find_snapshot_anchor,
         first_snapshot_by_account,
+        investment_return_summary,
         ledger_total_for,
         load_contributions_map,
         load_manual_accounts,
@@ -89,7 +97,6 @@ def cmd_investments(args: argparse.Namespace, config: Config) -> int:
                 ("tax",                    "Tax"),
                 ("withdrawals",            "Withdrawals"),
             ]
-            total_in = 0.0
             for key, label in labels:
                 val = breakdown.get(key)
                 if val is None:
@@ -98,11 +105,8 @@ def cmd_investments(args: argparse.Namespace, config: Config) -> int:
                 if key == "returns":
                     pct = round(100 * val / acc["balance"], 1) if acc["balance"] else 0
                     style = f" [dim]({pct}% of balance)[/dim]"
-                    total_in += val
                 elif key in ("fees", "tax", "withdrawals"):
                     style = " [dim](cost)[/dim]" if val < 0 else ""
-                else:
-                    total_in += val
                 bd_rows.append((label, fmt_money(val) + style))
             render_table("Breakdown", ["component", "amount"], bd_rows)
 
@@ -130,96 +134,41 @@ def cmd_investments(args: argparse.Namespace, config: Config) -> int:
                     shares_str,
                     price_str,
                 ))
-            render_table("Portfolio", ["holding", "symbol", "value", "returns", "units", "price"], port_rows)
+            render_table(
+                "Portfolio",
+                ["holding", "symbol", "value", "returns", "units", "price"],
+                port_rows,
+            )
 
         # --- Contributions / return since first snapshot ------------------
         acc_name = acc["display_name"]
         stats = contrib_stats.get(acc_name) or contrib_stats.get(acc.get("name", ""))
         in_contrib_map = any(e["account"] == acc_name for e in contrib_map)
-        ledger_total = ledger_total_for(acc_name, ledger_entries) if (ledger_entries and in_contrib_map) else 0.0
+        ledger_total = (
+            ledger_total_for(acc_name, ledger_entries)
+            if (ledger_entries and in_contrib_map)
+            else 0.0
+        )
 
-        if stats or ledger_total > 0:
-            current = acc["balance"]
-            anchor_bal = stats.get("anchor_balance") if stats else None
-            anchor_date = stats.get("anchor_date") if stats else None
-            contrib_rows = []
-            table_title = ""
-
-            if anchor_bal is not None:
-                if ledger_total > 0 and anchor_bal <= ledger_total * 1.5:
-                    basis = ledger_total
-                    gain = round(current - basis, 2)
-                    gain_pct = round(100 * gain / basis, 1) if basis else 0.0
-                    gain_str = (
-                        f"[green]+{fmt_money(gain)} (+{gain_pct}%)[/green]"
-                        if gain >= 0 else
-                        f"[red]{fmt_money(gain)} ({gain_pct}%)[/red]"
-                    )
-                    table_title = "Contributions (from ledger)"
-                    contrib_rows = [
-                        ("Total contributed (ledger)", fmt_money(ledger_total)),
-                        ("Current value",              fmt_money(current)),
-                        ("Gain / loss",                gain_str),
-                    ]
+        anchor_bal = stats.get("anchor_balance") if stats else None
+        anchor_date = stats.get("anchor_date") if stats else None
+        ret = investment_return_summary(
+            acc["balance"], stats, ledger_total, anchor_bal, anchor_date
+        )
+        if ret:
+            # Format each row value: floats become money strings,
+            # plain strings (date-range notes etc.) pass through.
+            display_rows = []
+            for label, value in ret["rows"]:
+                if isinstance(value, float):
+                    # Gain row gets colour markup; everything else is plain money.
+                    if label.startswith(("Gain", "Return")):
+                        formatted = _gain_str(value, ret["gain_pct"])
+                    else:
+                        formatted = fmt_money(value)
                 else:
-                    post_snap_ledger = stats["net_since"] if (ledger_total > 0 and stats) else 0.0
-                    basis = anchor_bal + (post_snap_ledger if stats else 0.0)
-                    gain = round(current - basis, 2)
-                    gain_pct = round(100 * gain / basis, 1) if basis else 0.0
-                    gain_str = (
-                        f"[green]+{fmt_money(gain)} (+{gain_pct}%)[/green]"
-                        if gain >= 0 else
-                        f"[red]{fmt_money(gain)} ({gain_pct}%)[/red]"
-                    )
-                    table_title = f"Contributions (since {anchor_date})"
-                    contrib_rows = [
-                        ("Value at anchor",    fmt_money(anchor_bal)),
-                        ("Contributed since",  fmt_money(stats["contributed"]) if stats else "—"),
-                        ("Withdrawn since",    fmt_money(stats["withdrawn"]) if stats else "—"),
-                        ("Current value",      fmt_money(current)),
-                        (f"Return since {anchor_date}", gain_str),
-                    ]
-                    if stats and stats["txn_count"]:
-                        date_range = f"{stats['first_date']} → {stats['last_date']}"
-                        contrib_rows.append(("Transactions", f"{stats['txn_count']}  ({date_range})"))
-
-            elif ledger_total > 0:
-                basis = ledger_total
-                gain = round(current - basis, 2)
-                gain_pct = round(100 * gain / basis, 1) if basis else 0.0
-                gain_str = (
-                    f"[green]+{fmt_money(gain)} (+{gain_pct}%)[/green]"
-                    if gain >= 0 else
-                    f"[red]{fmt_money(gain)} ({gain_pct}%)[/red]"
-                )
-                table_title = "Contributions (from ledger)"
-                contrib_rows = [
-                    ("Total contributed (ledger)", fmt_money(ledger_total)),
-                    ("Current value",              fmt_money(current)),
-                    ("Gain / loss",                gain_str),
-                ]
-
-            elif stats and stats["txn_count"] > 0:
-                net = stats["net_since"]
-                gain = round(current - net, 2)
-                gain_pct = round(100 * gain / net, 1) if net else 0.0
-                gain_str = (
-                    f"[green]+{fmt_money(gain)} (+{gain_pct}%)[/green]"
-                    if gain >= 0 else
-                    f"[red]{fmt_money(gain)} ({gain_pct}%)[/red]"
-                )
-                table_title = "Contributions (from bank history)"
-                date_range = f"{stats['first_date']} → {stats['last_date']}"
-                contrib_rows = [
-                    ("Contributed in", fmt_money(stats["contributed"])),
-                    ("Withdrawn out",  fmt_money(stats["withdrawn"])),
-                    ("Net deposited",  fmt_money(net)),
-                    ("Current value",  fmt_money(current)),
-                    ("Gain / loss",    gain_str),
-                    ("Transactions",   f"{stats['txn_count']}  ({date_range})"),
-                ]
-
-            if contrib_rows:
-                render_table(table_title, ["", ""], contrib_rows)
+                    formatted = str(value)
+                display_rows.append((label, formatted))
+            render_table(ret["title"], ["", ""], display_rows)
 
     return 0

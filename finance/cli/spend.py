@@ -22,24 +22,23 @@ def _load_categorised_or_warn() -> list | None:
 
 
 def _render_period(period_label: str, period_value: str, slice_: list) -> int:
-    from ..spending import by_category, by_top_merchant, totals
-    t = totals(slice_)
+    from ..spending import period_summary
+    summary = period_summary(slice_)
+    t = summary["totals"]
     print_kv(f"{period_label} — {period_value}", {
         "spend":  f"{fmt_money(t['spend_total'])}  ({t['spend_count']} txns)",
         "income": f"{fmt_money(t['income_total'])}  ({t['income_count']} txns)",
         "net":    fmt_money(t["net"]),
     })
-    cats = by_category(slice_, top_level_only=True)
     render_table(
         "By top-level category",
         ["category", "count", "total"],
-        [(r["category"], r["count"], fmt_money(r["total"])) for r in cats],
+        [(r["category"], r["count"], fmt_money(r["total"])) for r in summary["by_category"]],
     )
-    top = by_top_merchant(slice_, n=10)
     render_table(
         "Top 10 merchants",
         ["merchant", "count", "total"],
-        [(r["merchant"][:40], r["count"], fmt_money(r["total"])) for r in top],
+        [(r["merchant"][:40], r["count"], fmt_money(r["total"])) for r in summary["top_merchants"]],
     )
     return 0
 

@@ -13,8 +13,9 @@ is filtered out by default in spend rollups.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import date, timedelta
-from typing import Any, Iterable
+from typing import Any
 
 INCOME_TOP = "Income"
 
@@ -214,6 +215,27 @@ def totals(txns: Iterable[dict]) -> dict[str, Any]:
         "income_total": round(income_total, 2),
         "income_count": income_count,
         "net": round(income_total - spend_total, 2),
+    }
+
+
+def period_summary(slice_: list[dict]) -> dict[str, Any]:
+    """Return a plain-dict summary of a transaction slice for one period.
+
+    Decouples the "what happened this period?" question from rendering so the
+    same data can be displayed as a rich table, JSON, or tested directly.
+
+    Returns::
+
+        {
+            "totals": {spend_total, spend_count, income_total, income_count, net},
+            "by_category": [{"category": str, "count": int, "total": float}, ...],
+            "top_merchants": [{"merchant": str, "count": int, "total": float}, ...],
+        }
+    """
+    return {
+        "totals": totals(slice_),
+        "by_category": by_category(slice_, top_level_only=True),
+        "top_merchants": by_top_merchant(slice_, n=10),
     }
 
 
