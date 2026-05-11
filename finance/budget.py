@@ -129,7 +129,12 @@ def calendar_period_progress(yyyymm: str, today: date | None = None) -> dict[str
 
 
 def cycle_period_progress(yyyymm: str, today: date | None = None) -> dict[str, Any]:
-    """Pay cycle = 20th of (label_month - 1) → 19th of label_month."""
+    """Pay cycle = 20th of (label_month - 1) → 19th of label_month.
+
+    Kept as a documented fallback for callers that don't have access to actual
+    pay-cycle start/end dates from transaction history.  Prefer
+    ``cycle_period_progress_from_dates`` when real bounds are available.
+    """
     today = today or date.today()
     year, month = (int(x) for x in yyyymm.split("-"))
     end = date(year, month, 19)

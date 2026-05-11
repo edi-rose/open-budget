@@ -273,16 +273,6 @@ def cmd_accounts(args: argparse.Namespace, config: Config) -> int:
     return 0
 
 
-# ---------------------------------------------------------------------------
-# Stubs — implemented in later phases. Print a clear "not yet" message.
-# ---------------------------------------------------------------------------
-
-
-def _stub(phase: str, name: str) -> int:
-    error(f"`{name}` lands in {phase}. Not implemented yet.")
-    return 2
-
-
 def cmd_categorize(args: argparse.Namespace, config: Config) -> int:
     from .categorise import (
         apply_rules, assign_pay_cycles_from_salary, coverage_summary,
@@ -324,11 +314,11 @@ def cmd_review(args: argparse.Namespace, config: Config) -> int:
         if not is_enabled():
             error("ANTHROPIC_API_KEY is not set. Add it to .env or run without --ai.")
             return 1
-    rules_added = run_interactive(
+    run_interactive(
         use_ai=args.ai,
         auto_apply_high_confidence=args.auto_apply_high,
     )
-    return 0 if rules_added >= 0 else 1
+    return 0
 
 
 def cmd_spend_month(args: argparse.Namespace, config: Config) -> int:
@@ -359,7 +349,6 @@ def cmd_spend_cycle(args: argparse.Namespace, config: Config) -> int:
 
 
 def cmd_spend_cat(args: argparse.Namespace, config: Config) -> int:
-    from collections import defaultdict
     from .spending import (
         current_pay_cycle_from_data, filter_by_calendar_month,
         filter_by_pay_cycle, is_spend, pay_date_for_cycle,
