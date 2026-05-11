@@ -265,11 +265,23 @@ def cmd_accounts(args: argparse.Namespace, config: Config) -> int:
         rows,
     )
 
-    if any(a["id"] not in account_map for a in accounts):
-        warn(
-            f"Some accounts are not in {ACCOUNTS_CONFIG_FILE.relative_to(ACCOUNTS_CONFIG_FILE.parents[1])}. "
-            "Add an entry per account to set its owner + display_name."
-        )
+    unmapped = [a for a in accounts if a["id"] not in account_map]
+    if unmapped:
+        accounts_cfg = ACCOUNTS_CONFIG_FILE.relative_to(ACCOUNTS_CONFIG_FILE.parents[1])
+        if len(unmapped) == len(accounts):
+            # Every account is unmapped — this is a first-run situation; be explicit.
+            error(
+                f"[bold]No accounts are mapped yet.[/bold] "
+                f"Open [cyan]{accounts_cfg}[/cyan] and add an entry for each account ID "
+                "shown above (set owner + display_name). "
+                "Then re-run [bold]finance accounts[/bold] to confirm, "
+                "and [bold]finance categorize[/bold] to start classifying transactions."
+            )
+        else:
+            warn(
+                f"{len(unmapped)} account(s) not in {accounts_cfg}. "
+                "Add an entry per account to set its owner + display_name."
+            )
     return 0
 
 
