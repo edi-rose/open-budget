@@ -20,22 +20,26 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
 from .. import __version__
-from ..config import Config, load_config, setup_logging
-
-from .sync import cmd_sync, cmd_accounts
-from .categorise import cmd_categorize, cmd_review
-from .spend import (
-    cmd_spend_month, cmd_spend_cycle, cmd_spend_cat,
-    cmd_spend_by_category, cmd_spend_top_merchants,
-    cmd_spend_trend, cmd_spend_uncategorised, cmd_spend_income,
-)
+from ..config import load_config, setup_logging
 from .budget import cmd_budget_status
+from .categorise import cmd_categorize, cmd_review
+from .export import cmd_export, cmd_validate
 from .investments import cmd_investments
 from .net_worth import cmd_net_worth, cmd_net_worth_snapshot, cmd_net_worth_trend
-from .export import cmd_export, cmd_validate
+from .spend import (
+    cmd_spend_by_category,
+    cmd_spend_cat,
+    cmd_spend_cycle,
+    cmd_spend_income,
+    cmd_spend_month,
+    cmd_spend_top_merchants,
+    cmd_spend_trend,
+    cmd_spend_uncategorised,
+)
+from .sync import cmd_accounts, cmd_sync
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
         description="Personal finance pipeline: Akahu → JSON → CLI analysis.",
     )
     parser.add_argument("--version", action="version", version=f"finance {__version__}")
+    parser.add_argument(
+        "--format", dest="output_format", default="table",
+        choices=["table", "json", "csv"],
+        help="Output format (default: table). 'json' and 'csv' are pipe-friendly.",
+    )
+    parser.add_argument("--quiet", action="store_true",
+                        help="Suppress section headers and decorative output.")
+    parser.add_argument("--no-color", action="store_true",
+                        help="Disable colour output (useful when redirecting).")
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
     # ---- sync -----------------------------------------------------------
@@ -205,6 +218,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     config = load_config()
     setup_logging(config.log_level)
+
+    # Apply output-mode flags before dispatch so commands can read them.
+    from ..reporters import set_format as _set_format
+    from ..reporters import set_quiet as _set_quiet
+    _set_format(getattr(args, "output_format", "table"))
+    _set_quiet(getattr(args, "quiet", False))
+    if getattr(args, "no_color", False):
+        from ..reporters import console as _console
+        _console.no_color = True
 
     try:
         return args.func(args, config)

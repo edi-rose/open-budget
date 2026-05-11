@@ -9,12 +9,16 @@ from ..reporters import console, fmt_money, render_table, warn
 
 
 def cmd_investments(args: argparse.Namespace, config: Config) -> int:
-    from ..store import load_accounts, load_all_balance_snapshots, load_categorised
     from ..net_worth import (
-        contributions_by_account, find_snapshot_anchor,
-        first_snapshot_by_account, load_contributions_map, load_manual_accounts,
-        load_manual_contributions, ledger_total_for,
+        contributions_by_account,
+        find_snapshot_anchor,
+        first_snapshot_by_account,
+        ledger_total_for,
+        load_contributions_map,
+        load_manual_accounts,
+        load_manual_contributions,
     )
+    from ..store import load_accounts, load_all_balance_snapshots, load_categorised
 
     accounts = load_accounts()
     inv_types = {"INVESTMENT", "KIWISAVER"}

@@ -5,13 +5,18 @@ from __future__ import annotations
 import argparse
 
 from ..config import Config
-from ..reporters import error, info, print_kv, warn
+from ..reporters import error, print_kv, warn
 
 
 def cmd_categorize(args: argparse.Namespace, config: Config) -> int:
     from ..categorise import (
-        apply_rules, assign_pay_cycles_from_salary, coverage_summary,
-        load_akahu_map, load_rules, load_taxonomy, validate_rules,
+        apply_rules,
+        assign_pay_cycles_from_salary,
+        coverage_summary,
+        load_akahu_map,
+        load_rules,
+        load_taxonomy,
+        validate_rules,
     )
     from ..store import load_transactions, save_categorised
 

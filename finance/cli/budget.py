@@ -11,8 +11,11 @@ from .spend import _load_categorised_or_warn
 
 def cmd_budget_status(args: argparse.Namespace, config: Config) -> int:
     from ..budget import (
-        calendar_period_progress, cycle_period_progress_from_dates,
-        default_period_value, load_budgets, status_for_period,
+        calendar_period_progress,
+        cycle_period_progress_from_dates,
+        default_period_value,
+        load_budgets,
+        status_for_period,
     )
 
     budgets, default_period = load_budgets()

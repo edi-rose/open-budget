@@ -11,6 +11,7 @@ from ..reporters import error, info, warn
 def cmd_export(args: argparse.Namespace, config: Config) -> int:
     import csv
     import sys
+
     from ..spending import filter_by_range
     from ..store import load_categorised
 

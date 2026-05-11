@@ -7,7 +7,6 @@ import argparse
 from ..config import Config, current_pay_cycle, to_calendar_month
 from ..reporters import console, fmt_money, info, print_kv, render_table, warn
 
-
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
@@ -65,6 +64,7 @@ def _range_label(args: argparse.Namespace) -> str:
 
 def cmd_spend_month(args: argparse.Namespace, config: Config) -> int:
     from datetime import date
+
     from ..spending import filter_by_calendar_month
     yyyymm = args.month or to_calendar_month(date.today())
     txns = _load_categorised_or_warn()
@@ -93,8 +93,11 @@ def cmd_spend_cycle(args: argparse.Namespace, config: Config) -> int:
 
 def cmd_spend_cat(args: argparse.Namespace, config: Config) -> int:
     from ..spending import (
-        current_pay_cycle_from_data, filter_by_calendar_month,
-        filter_by_pay_cycle, is_spend, pay_date_for_cycle,
+        current_pay_cycle_from_data,
+        filter_by_calendar_month,
+        filter_by_pay_cycle,
+        is_spend,
+        pay_date_for_cycle,
     )
 
     txns = _load_categorised_or_warn()
@@ -164,13 +167,14 @@ def cmd_spend_cat(args: argparse.Namespace, config: Config) -> int:
 def _review_category_merchants(txns: list[dict], category: str) -> None:
     """Interactive loop — step through unique merchants, offer recategorisation."""
     from collections import defaultdict
+
+    from ..categorise import load_taxonomy
     from ..review import (
         append_rule_to_config,
         default_pattern_for,
         numbered_top_categories,
         resolve_input_to_category,
     )
-    from ..categorise import load_taxonomy
 
     taxonomy = load_taxonomy()
     top_cats = numbered_top_categories(taxonomy)
@@ -230,7 +234,12 @@ def _review_category_merchants(txns: list[dict], category: str) -> None:
             console.print("  [dim]Unknown key — use s/r/i/q[/dim]")
 
     if rules_added:
-        from ..categorise import apply_rules, assign_pay_cycles_from_salary, load_akahu_map, load_rules
+        from ..categorise import (
+            apply_rules,
+            assign_pay_cycles_from_salary,
+            load_akahu_map,
+            load_rules,
+        )
         from ..store import load_transactions, save_categorised
         rules = load_rules()
         akahu_map = load_akahu_map()
@@ -330,6 +339,7 @@ def cmd_spend_uncategorised(args: argparse.Namespace, config: Config) -> int:
 def cmd_spend_income(args: argparse.Namespace, config: Config) -> int:
     from collections import defaultdict
     from typing import Any
+
     from ..spending import filter_by_range, is_income
     from ..store import load_categorised
 

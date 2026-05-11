@@ -10,7 +10,7 @@ from ..reporters import error, fmt_money, info, print_kv, render_table, warn
 
 def cmd_net_worth(args: argparse.Namespace, config: Config) -> int:
     """Show latest net worth snapshot."""
-    from ..net_worth import load_snapshot_series, net_worth_totals
+    from ..net_worth import load_snapshot_series
     from ..store import load_all_balance_snapshots
 
     all_rows = load_all_balance_snapshots()
@@ -44,10 +44,14 @@ def cmd_net_worth(args: argparse.Namespace, config: Config) -> int:
 
 def cmd_net_worth_snapshot(args: argparse.Namespace, config: Config) -> int:
     """Interactively record a net worth snapshot."""
-    from datetime import date as date_type, datetime
+    from datetime import date as date_type
+    from datetime import datetime
+
     from ..net_worth import (
-        build_snapshot, load_manual_accounts,
-        net_worth_totals, update_manual_last_value,
+        build_snapshot,
+        load_manual_accounts,
+        net_worth_totals,
+        update_manual_last_value,
     )
     from ..reporters import console
     from ..store import ensure_dirs, load_accounts, save_balance_snapshot
