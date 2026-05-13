@@ -19,6 +19,7 @@ import calendar
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from .config import (
@@ -50,7 +51,7 @@ class BudgetStatus:
 # ---------------------------------------------------------------------------
 
 
-def load_budgets(path=BUDGETS_FILE) -> tuple[dict[str, float], str]:
+def load_budgets(path: Path = BUDGETS_FILE) -> tuple[dict[str, float], str]:
     """Return ({category: amount}, default_period).
 
     Supports per-owner budget keys of the form ``"Groceries:edi": 200``.

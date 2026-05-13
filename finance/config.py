@@ -46,6 +46,7 @@ CATEGORIES_FILE = CONFIG_DIR / "categories.json"
 CATEGORY_RULES_FILE = CONFIG_DIR / "category_rules.json"
 AKAHU_CATEGORY_MAP_FILE = CONFIG_DIR / "akahu_category_map.json"
 BUDGETS_FILE = CONFIG_DIR / "budgets.json"
+GOALS_FILE = CONFIG_DIR / "goals.json"
 CONTRIBUTIONS_MAP_FILE = CONFIG_DIR / "contributions_map.json"
 MANUAL_CONTRIBUTIONS_FILE = CONFIG_DIR / "manual_contributions.json"
 

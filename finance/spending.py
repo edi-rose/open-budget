@@ -92,7 +92,7 @@ def current_pay_cycle_from_data(txns: list[dict[str, Any]]) -> str | None:
     Returns None if no pay_cycle labels exist in the data (caller should fall
     back to config.current_pay_cycle()).
     """
-    labels = {t.get("pay_cycle") for t in txns if t.get("pay_cycle")}
+    labels: set[str] = {str(t["pay_cycle"]) for t in txns if t.get("pay_cycle")}
     return max(labels) if labels else None
 
 
@@ -120,22 +120,22 @@ def is_income(txn: dict[str, Any]) -> bool:
     return txn.get("final_category_top") == INCOME_TOP
 
 
-def filter_by_calendar_month(txns: Iterable[dict], yyyymm: str) -> list[dict]:
+def filter_by_calendar_month(txns: Iterable[dict[str, Any]], yyyymm: str) -> list[dict[str, Any]]:
     return [t for t in txns if t.get("calendar_month") == yyyymm]
 
 
-def filter_by_pay_cycle(txns: Iterable[dict], yyyymm: str) -> list[dict]:
+def filter_by_pay_cycle(txns: Iterable[dict[str, Any]], yyyymm: str) -> list[dict[str, Any]]:
     return [t for t in txns if t.get("pay_cycle") == yyyymm]
 
 
 def filter_by_range(
-    txns: Iterable[dict],
+    txns: Iterable[dict[str, Any]],
     *,
     from_: str | None = None,
     to: str | None = None,
     owner: str | None = None,
     category: str | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     out = list(txns)
     if from_:
         out = [t for t in out if t.get("date", "") >= from_]
@@ -155,7 +155,7 @@ def filter_by_range(
 # ---------------------------------------------------------------------------
 
 
-def by_category(txns: Iterable[dict], *, top_level_only: bool = False) -> list[dict[str, Any]]:
+def by_category(txns: Iterable[dict[str, Any]], *, top_level_only: bool = False) -> list[dict[str, Any]]:
     """Sum spending per category. Returns rows sorted by total descending."""
     spend = [t for t in txns if is_spend(t)]
     bucket: dict[str, dict[str, Any]] = defaultdict(lambda: {"total": 0.0, "count": 0})
@@ -172,7 +172,7 @@ def by_category(txns: Iterable[dict], *, top_level_only: bool = False) -> list[d
     )
 
 
-def by_top_merchant(txns: Iterable[dict], *, n: int = 10) -> list[dict[str, Any]]:
+def by_top_merchant(txns: Iterable[dict[str, Any]], *, n: int = 10) -> list[dict[str, Any]]:
     """Top-N merchants by spend total."""
     spend = [t for t in txns if is_spend(t)]
     bucket: dict[str, dict[str, Any]] = defaultdict(lambda: {"total": 0.0, "count": 0})
@@ -189,7 +189,7 @@ def by_top_merchant(txns: Iterable[dict], *, n: int = 10) -> list[dict[str, Any]
     return rows[:n]
 
 
-def totals(txns: Iterable[dict]) -> dict[str, Any]:
+def totals(txns: Iterable[dict[str, Any]]) -> dict[str, Any]:
     """Headline numbers for a slice of transactions.
 
     Ignored transactions (investments, internal transfers, etc.) are excluded
@@ -218,7 +218,7 @@ def totals(txns: Iterable[dict]) -> dict[str, Any]:
     }
 
 
-def period_summary(slice_: list[dict]) -> dict[str, Any]:
+def period_summary(slice_: list[dict[str, Any]]) -> dict[str, Any]:
     """Return a plain-dict summary of a transaction slice for one period.
 
     Decouples the "what happened this period?" question from rendering so the
@@ -240,7 +240,7 @@ def period_summary(slice_: list[dict]) -> dict[str, Any]:
 
 
 def trend_by_category(
-    txns: Iterable[dict],
+    txns: Iterable[dict[str, Any]],
     *,
     months: int = 6,
     period: str = "calendar",

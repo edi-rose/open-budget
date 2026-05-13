@@ -187,10 +187,10 @@ def _category_name(category: Any) -> str:
         return category
     if isinstance(category, dict):
         if "name" in category:
-            return category["name"]
+            return str(category["name"])
         groups = category.get("groups") or {}
         pf = groups.get("personal_finance") or {}
-        return pf.get("name", "")
+        return str(pf.get("name", ""))
     return ""
 
 

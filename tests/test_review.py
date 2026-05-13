@@ -7,9 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from finance.categorise import IGNORED_LABEL, Rule, apply_rules, coverage_summary, load_rules, load_taxonomy
+from finance.categorise import (
+    IGNORED_LABEL,
+    Rule,
+    apply_rules,
+    coverage_summary,
+    load_rules,
+    load_taxonomy,
+)
 from finance.review import (
-    MerchantBucket,
     append_rule_to_config,
     default_pattern_for,
     merchant_buckets_from,

@@ -26,6 +26,9 @@ jobs:
       - name: Lint with ruff
         run: ruff check finance/ tests/
 
+      - name: Type-check with mypy
+        run: mypy
+
       - name: Run tests
         run: pytest
         env:

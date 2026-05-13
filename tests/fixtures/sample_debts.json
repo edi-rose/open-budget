@@ -1,0 +1,36 @@
+[
+  {
+    "name": "Home Loan",
+    "type": "home_loan",
+    "owner": "alex",
+    "lender": "Sample Bank",
+    "balance": 400000.00,
+    "rate": 0.0650,
+    "monthly_payment": 2700.00,
+    "term_months_remaining": 300,
+    "start_date": "2022-01-01",
+    "notes": "Fixed rate example"
+  },
+  {
+    "name": "Visa",
+    "type": "credit_card",
+    "owner": "alex",
+    "lender": "Sample Bank",
+    "akahu_account_id": "acc_test_visa",
+    "rate": 0.2095,
+    "credit_limit": 8000,
+    "monthly_payment": 200.00,
+    "notes": "Credit card example"
+  },
+  {
+    "name": "Student Loan",
+    "type": "student_loan",
+    "owner": "alex",
+    "lender": "Govt",
+    "balance": 18000.00,
+    "rate": 0.00,
+    "monthly_payment": 0,
+    "auto_deducted": true,
+    "notes": "Zero-interest, PAYE deducted"
+  }
+]

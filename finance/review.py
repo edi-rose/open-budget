@@ -15,15 +15,15 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from .categorise import IGNORED_LABEL, Rule, apply_rules, load_rules, load_taxonomy
+from .categorise import apply_rules, load_rules, load_taxonomy
 from .config import CATEGORY_RULES_FILE
 from .reporters import console, info, warn
 from .store import load_categorised, save_categorised
-
 
 # ---------------------------------------------------------------------------
 # Data shaping (testable, no I/O)

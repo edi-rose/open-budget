@@ -1,8 +1,8 @@
 # Personal Finance Dashboard
 
-Local-only Python pipeline that pulls financial data from [Akahu](https://www.akahu.nz/) (a New Zealand open-banking aggregator), stores it as plain JSON on disk, and provides a CLI for spending analysis, budgeting, investments, and net-worth tracking. Optimised for fast AI-driven iteration — every artefact is hand-readable and `git diff`-able.
+Local-only Python pipeline that pulls financial data from [Akahu](https://www.akahu.nz/) (a New Zealand open-banking aggregator), stores it as plain JSON on disk, and provides a CLI for spending analysis, budgeting, investments, net-worth tracking, and HTML reports. Optimised for fast AI-driven iteration — every artefact is hand-readable and `git diff`-able.
 
-> **Status:** Actively used. Spending + budgeting + net-worth + investments commands are all implemented and tested (101 unit tests, all green). See [`ROADMAP.md`](./ROADMAP.md) for what's next and [`REVIEW.md`](./REVIEW.md) for a recent code review.
+> **Status:** Actively used. All commands are implemented and tested (153 unit tests, all green). See [`ROADMAP.md`](./ROADMAP.md) for what's next and [`REVIEW.md`](./REVIEW.md) for a recent code review.
 
 ---
 
@@ -46,7 +46,20 @@ finance net-worth snapshot                           # record today's net worth
 finance net-worth                                    # latest snapshot
 finance net-worth trend                              # over time
 
-# 7. Export / validate
+# 7. Debt tracking
+finance debt                                         # summary: balances, rates, payoff dates
+finance debt payoff "Home Loan"                      # amortisation drilldown
+finance debt payoff "Home Loan" --extra 200          # what-if: +$200/mo extra payment
+finance debt payoff "Visa"      --lump  5000         # what-if: $5,000 lump sum first
+
+# 8. HTML report
+finance report                                       # open a self-contained report.html
+finance report --cycle 2026-04                       # a specific pay cycle
+finance report --month 2026-04                       # calendar month instead
+finance report --output ~/Desktop/april.html         # custom output path
+finance report --no-open                             # write without auto-opening
+
+# 8. Export / validate
 finance export --from 2026-01-01 --out 2026.csv      # CSV export
 finance validate                                     # check rules against taxonomy
 ```
@@ -63,10 +76,14 @@ finance validate                                     # check rules against taxon
 | `finance budget status` | Actual spend vs `config/budgets.json` for the current period. `--cycle` switches calendar→pay-cycle. |
 | `finance investments` | Portfolio breakdown for KiwiSaver, Sharesies, and manually-tracked investment accounts. Shows breakdown, holdings, contributions/returns since first snapshot. |
 | `finance net-worth` | Latest net-worth snapshot. `snapshot` (record a new one, prompting for manual balances) and `trend` (over time) subcommands. |
+| `finance debt` | Debt summary: per-debt balance, rate, minimum payment, paid-this-cycle, projected payoff date. `payoff <name>` for a full amortisation drilldown with `--extra` and `--lump` what-ifs. |
+| `finance report` | Generate a self-contained `report.html` with headline cards, budget progress bars, debt section, top-category breakdown, and a 6-cycle spend trend chart. Opens in the browser automatically. |
 | `finance export` | Export categorised transactions as CSV. Stdout or `--out FILE`. |
 | `finance validate` | Check `config/category_rules.json` against the taxonomy in `config/categories.json`. |
 
-Filter flags work on every `spend` subcommand: `--from YYYY-MM-DD`, `--to YYYY-MM-DD`, `--owner`, `--category` (top-level or full path).
+Global flags on every command: `--format {table,json,csv}`, `--quiet`, `--no-color`.
+
+Filter flags on every `spend` subcommand: `--from YYYY-MM-DD`, `--to YYYY-MM-DD`, `--owner`, `--category`.
 
 ## The iteration loop
 
@@ -107,31 +124,43 @@ finance-dashboard/
 │   ├── raw/                   # source of truth: accounts, transactions/YYYY-MM.json, balances/YYYY-MM-DD.json
 │   └── derived/               # rebuilt from raw + config (transactions_categorised.json)
 ├── finance/                   # the package
-│   ├── cli.py                 # argparse wiring + command implementations
+│   ├── cli/                   # CLI package (argparse wiring + thin command shims)
+│   │   ├── __init__.py        #   build_parser(), main(), global flags
+│   │   ├── sync.py            #   sync, accounts
+│   │   ├── categorise.py      #   categorize, review
+│   │   ├── spend.py           #   all spend subcommands
+│   │   ├── budget.py          #   budget status
+│   │   ├── investments.py     #   investments
+│   │   ├── net_worth.py       #   net-worth (snapshot, trend)
+│   │   ├── export.py          #   export, validate
+│   │   └── report.py          #   report (HTML dashboard)
 │   ├── config.py              # path constants, env loading, pay-cycle helpers
-│   ├── akahu.py               # Akahu REST client (retries, pagination)
+│   ├── akahu.py               # Akahu REST client (retries, pagination, 429 handling)
 │   ├── transform.py           # pure: Akahu shape → internal shape
 │   ├── categorise.py          # rules, taxonomy, apply, validate
 │   ├── spending.py            # filters + rollups + trend matrix
 │   ├── budget.py              # period progress + status_for_period
 │   ├── net_worth.py           # snapshot building, totals, trend series, contributions
-│   ├── store.py               # JSON I/O for raw + derived
+│   ├── report_html.py         # pure: data dicts → self-contained HTML string
+│   ├── store.py               # JSON I/O for raw + derived (schema-versioned)
 │   ├── review.py              # interactive merchant review
 │   ├── ai.py                  # Anthropic API integration (optional, for `--ai`)
-│   ├── reporters.py           # `rich` table/kv rendering
+│   ├── reporters.py           # `rich` table/kv/JSON/CSV rendering
 │   └── __main__.py            # enables `python -m finance`
-└── tests/                     # 101 unit tests, all pure + fast (~1s)
+└── tests/                     # 153 unit tests, all pure + fast (~5s)
 ```
 
-The split is **pure functions in the core modules (`transform`, `spending`, `budget`, `categorise`, `net_worth`); I/O at the edges (`store`, `akahu`, `ai`); thin CLI shim (`cli`, `reporters`)**. This is what makes the test suite cheap to maintain.
+The split is **pure functions in the core modules (`transform`, `spending`, `budget`, `categorise`, `net_worth`, `report_html`); I/O at the edges (`store`, `akahu`, `ai`); thin CLI shims (`cli/`, `reporters`)**. This is what makes the test suite cheap to maintain.
 
-## Tests
+## Tests & type-checking
 
 ```bash
-pytest
+pytest          # 153 unit tests
+ruff check .    # lint + import order
+mypy            # strict type-checking on transform, spending, budget
 ```
 
-101 unit tests across `transform`, `categorise`, `spending`, `budget`, `review`, and `net_worth`. Fixtures live in `tests/fixtures/`.
+Tests cover `transform`, `categorise`, `spending`, `budget`, `review`, `net_worth`, `store` (schema versioning), and end-to-end CLI smoke tests. Fixtures live in `tests/fixtures/`. All three checks run in CI on Python 3.10 and 3.12 via GitHub Actions.
 
 ## Why JSON, not a sheet
 

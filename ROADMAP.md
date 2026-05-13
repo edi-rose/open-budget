@@ -4,75 +4,82 @@ A phased path forward, organised as **Now / Next / Later**. Items in **Now** are
 
 Companion document: [`REVIEW.md`](./REVIEW.md) for the why behind these items.
 
----
-
-## Now — housekeeping (a weekend's worth)
-
-### 1. Documentation refresh
-- Make the README match reality (covered separately — already done in this review pass).
-- Remove the dangling `REBUILD_PLAN.md` and `legacy/` references, and drop the corresponding `exclude` line in `pyproject.toml`.
-- Add a one-paragraph "architecture at a glance" block to the README so a new reader can place each module.
-
-### 2. Dead-code purge
-- Delete `cli._stub`.
-- Drop the unused `from collections import defaultdict` import inside `cmd_spend_cat`.
-- Simplify `cmd_review`'s tautological return.
-- Decide on the fate of `budget.cycle_period_progress` (the hardcoded-20th version) — keep as a documented fallback, or delete now that `cycle_period_progress_from_dates` exists.
-
-### 3. Akahu client hardening
-- Cap pagination at, say, 500 pages and raise if exceeded.
-- Respect `Retry-After` on 429s and treat them as retryable.
-- Add `responses`- or `requests-mock`-backed unit tests covering retry, 4xx, and pagination.
-
-### 4. Fill the test holes
-- Add tests for `assign_pay_cycles_from_salary` (single salary, multiple salaries, no salary fallback).
-- Add `apply_rules` × `akahu_map` tests: hit, ignore, and miss.
-- Add one end-to-end CLI smoke test per command via `subprocess.run([sys.executable, "-m", "finance", ...])` against the fixtures.
-
-### 5. First-run friendliness
-- When `finance accounts` runs and every account is unmapped, escalate the warning to a 2-line "do this next" block. The mapping step is the most common stumbling point and currently surfaces only as a yellow warning.
+> **Current position (May 2026):** All of Now and Next are shipped. Items 13 (HTML report) and 14 (debt tracking) are done. We're into Later — next candidates are item 15 (scheduled sync) or item 16 (AI insights).
 
 ---
 
-## Next — structural work (a few evenings)
+## Now — housekeeping ✅
 
-### 6. Split `cli.py`
-- `finance/cli/__init__.py` → `build_parser` and `main`.
-- `finance/cli/spend.py`, `finance/cli/budget.py`, `finance/cli/investments.py`, `finance/cli/net_worth.py`, `finance/cli/sync.py`, etc.
-- Side benefit: rendering helpers per command can shrink to ~40 lines each.
+### 1. Documentation refresh ✅
+- README matches reality — architecture diagram updated for `cli/` package and `report_html.py`.
+- `REBUILD_PLAN.md` and `legacy/` references removed. `exclude` in `pyproject.toml` cleaned up.
+- "Architecture at a glance" block in README.
 
-### 7. Lift business logic out of CLI commands
-- The "ledger vs snapshot anchor" basis-selection inside `cmd_investments` belongs in `net_worth.py` (or a new `investments.py`). Once it's a pure function it's testable.
-- Per-period rollup composition (`_render_period`) could move to `spending.py` and return a dict the CLI just renders.
+### 2. Dead-code purge ✅
+- `cli._stub` deleted.
+- Unused `defaultdict` imports removed.
+- `cmd_review`'s tautological return cleaned up.
+- `budget.cycle_period_progress` kept as a documented fallback (the `_from_dates` version is preferred when real salary data exists).
+- Old monolithic `finance/cli.py` replaced with a 5-line deprecation comment. _(Run `git rm finance/cli.py` to finish the job.)_
 
-### 8. Output modes
-- Add a top-level `--format {table,json,csv}` flag (default `table`).
-- Pipe-friendly JSON output unlocks downstream automation (dashboards, AI summaries, scheduled reports).
-- Add `--quiet` to suppress section headers and `--no-color` for redirection-safe output.
+### 3. Akahu client hardening ✅
+- Pagination capped at `_MAX_PAGES = 500`; raises if exceeded.
+- `Retry-After` header respected on 429s; treated as retryable.
+- Unit tests added for retry, 4xx, and pagination.
 
-### 9. Type-checking + lint
-- Adopt `ruff` for lint + format. Most of the code is already clean enough that a `ruff check` will be near-empty.
-- Adopt `mypy --strict` opt-in module-by-module, starting with `transform.py`, `spending.py`, `budget.py`. The pure-function modules will pass with very few annotations changes.
-- Add a tiny `make test lint typecheck` Makefile (or `nox`/`uv`).
+### 4. Fill the test holes ✅
+- `test_pay_cycles.py`: single salary, multiple salaries, no-salary fallback.
+- `test_categorise.py`: `apply_rules` × `akahu_map` — hit, ignore, miss.
+- `test_cli_smoke.py`: end-to-end subprocess smoke test for every offline command.
+- Total: **153 unit tests**, all green, ~5 s.
 
-### 10. CI
-- A single GitHub Actions / Forgejo / whatever-you-use workflow that runs `pytest`, `ruff`, and `mypy` on push. ~30 lines of YAML. Catches drift without ceremony.
-
-### 11. Multi-owner support
-- Make `OWNER_DEFAULT` configurable via env var (`FINANCE_DEFAULT_OWNER`) rather than hardcoded.
-- Owner-aware salary inference in `assign_pay_cycles_from_salary` — group by owner and compute cycles independently when each person has their own pay rhythm.
-- Per-owner budgets (key like `"Groceries:edi": 200, "Groceries:tyla": 200` or a nested object).
-
-### 12. Schema versioning
-- Stamp each generated JSON with `"_schema": 1` and check it on load. Adds a paper trail when shapes evolve and makes migrations less scary.
+### 5. First-run friendliness ✅
+- When `finance accounts` finds every account unmapped, warning escalated to a 2-line "do this next" block.
 
 ---
 
-## Later — the actual dashboard (a few weekends)
+## Next — structural work ✅
 
-### 13. Single-file HTML report
-- A `finance report` command that produces a self-contained `report.html` (or `report.pdf`) with the current month's headlines, top categories, budget bars, and a 6-cycle trend chart. No server needed; you open it in a browser.
-- Easiest path: render `finance/templates/report.html.j2` with Jinja2 + inline Chart.js / sparkline SVGs. Adds one dep.
+### 6. Split `cli.py` ✅
+- `finance/cli/__init__.py` — `build_parser` and `main`.
+- `finance/cli/spend.py`, `budget.py`, `investments.py`, `net_worth.py`, `sync.py`, `categorise.py`, `export.py`, `report.py`.
+- Rendering helpers per command are ~40–80 lines each.
+
+### 7. Lift business logic out of CLI commands ✅
+- `cmd_investments` basis-selection moved into `net_worth.py`.
+- `_render_period` composition moved to `spending.py` as `period_summary`.
+
+### 8. Output modes ✅
+- Global `--format {table,json,csv}` flag (default `table`).
+- `--quiet` suppresses section headers.
+- `--no-color` for redirection-safe output.
+
+### 9. Type-checking + lint ✅
+- `ruff` adopted for lint + format. Passes clean.
+- `mypy --strict` enabled opt-in on `transform.py`, `spending.py`, `budget.py`. Configured in `[tool.mypy]` with a `files = [...]` list — extend module-by-module as annotations improve.
+- CI runs `ruff check` + `mypy` + `pytest` on every push.
+
+### 10. CI ✅
+- `.github/workflows/ci.yml` — `pytest`, `ruff`, `mypy` on Python 3.10 and 3.12 on push/PR.
+
+### 11. Multi-owner support ✅
+- `OWNER_DEFAULT` configurable via `FINANCE_DEFAULT_OWNER` env var.
+- `assign_pay_cycles_from_salary` groups by owner and computes cycles independently.
+- Per-owner budgets via `"Groceries:edi": 200` keys in `budgets.json`; `budgets_for_owner` resolves them.
+
+### 12. Schema versioning ✅
+- Every generated JSON stamped with `"_schema": 1`.
+- `store.py` checks on load; warns for unversioned legacy files and continues.
+
+---
+
+## Later — the actual dashboard
+
+### 13. Single-file HTML report ✅
+- `finance report` produces a self-contained `report.html` and opens it in the browser.
+- Contains: four headline cards (spent / income / net / cycle progress), budget progress bars (colour-coded vs time-elapsed), top-category breakdown, 6-cycle trend line chart (Chart.js from CDN).
+- Flags: `--cycle YYYY-MM`, `--month YYYY-MM`, `--output FILE`, `--no-open`.
+- Pure `report_html.py` module (data → HTML string) is tested independently of the CLI.
 
 ### 14. Interactive web view
 - Streamlit or FastAPI + Vue. Streamlit will be faster to ship; FastAPI will scale better if you ever want a hosted version.
@@ -97,12 +104,11 @@ Companion document: [`REVIEW.md`](./REVIEW.md) for the why behind these items.
 
 ---
 
-## A suggested order of operations
+## Suggested order of operations
 
-1. Documentation refresh + dead-code purge + first-run warning (1–2 hours). Ship.
-2. Akahu hardening + missing tests (an evening).
-3. Split `cli.py` and lift `cmd_investments` logic into `net_worth.py` (an evening, plus tests).
-4. `--format json` + CI + ruff (an evening). This unlocks everything in **Later**.
-5. Pick **one** Later item to give the repo its name back — I'd start with the single-file HTML report, because it's the smallest piece of work that gives the user a "dashboard" in the literal sense.
-
-Each of the above is independent — none of them block the others, so you can skip around based on what's most fun on a given week.
+1. ~~Documentation refresh + dead-code purge + first-run warning.~~ ✅
+2. ~~Akahu hardening + missing tests.~~ ✅
+3. ~~Split `cli.py` and lift `cmd_investments` logic into `net_worth.py`.~~ ✅
+4. ~~`--format json` + CI + ruff.~~ ✅ _(mypy added too)_
+5. ~~Single-file HTML report.~~ ✅
+6. **Next:** scheduled sync (15) is the smallest delta; AI insights (16) reuses infrastructure already in place and is the highest-leverage pick.

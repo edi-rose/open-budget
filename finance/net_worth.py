@@ -268,6 +268,7 @@ def build_snapshot(
     manual_values: dict[str, float],
     manual_accounts: list[dict[str, Any]],
     snapshot_date: date | None = None,
+    debts: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Combine Akahu account balances with manually-entered values into a snapshot.
 
@@ -276,6 +277,13 @@ def build_snapshot(
         manual_values:   {name: balance} entered by the user this session.
         manual_accounts: Account definitions from config/manual_balances.json.
         snapshot_date:   Date to stamp on the snapshot (defaults to today).
+        debts:           Optional list of Debt objects from config/debts.json.
+                         Debts without an ``akahu_account_id`` are emitted as
+                         synthetic liability rows so they appear in net-worth
+                         totals.  Debts *with* an ``akahu_account_id`` are
+                         already captured from Akahu, so we skip them here.
+                         Passing None (the default) preserves existing
+                         behaviour — no debts.json rows are added.
 
     Returns a list of balance rows ready for store.save_balance_snapshot().
     """
@@ -304,6 +312,21 @@ def build_snapshot(
             "balance": round(float(manual_values[name]), 2),
             "source":  "manual",
         })
+
+    # Synthetic liability rows from debts.json (only for debts without an
+    # Akahu account ID — those are already captured above from the live feed).
+    if debts:
+        for debt in debts:
+            if debt.akahu_account_id:
+                continue  # live balance already appears in akahu_accounts
+            rows.append({
+                "date":    today,
+                "name":    debt.name,
+                "type":    "liability",
+                "owner":   debt.owner,
+                "balance": round(abs(debt.balance), 2),
+                "source":  "debts",
+            })
 
     return rows
 

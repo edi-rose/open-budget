@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "pytest>=8.3",
     "ruff>=0.4",
+    "mypy>=1.10",
 ]
 
 [project.scripts]
@@ -43,3 +44,16 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["F841"]  # local variable assigned but never used (common in test fixtures)
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+# Opt-in by module: add more as annotations improve.
+files = [
+    "finance/transform.py",
+    "finance/spending.py",
+    "finance/budget.py",
+    "finance/forecast.py",
+]
+# Third-party stubs not required for the checked subset.
+ignore_missing_imports = true

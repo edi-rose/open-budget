@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from finance.categorise import Rule, apply_rules, coverage_summary, load_rules, load_taxonomy, validate_rules
+from finance.categorise import (
+    Rule,
+    apply_rules,
+    coverage_summary,
+    load_rules,
+    load_taxonomy,
+    validate_rules,
+)
 from finance.transform import normalise_accounts, normalise_transactions
 
 FIXTURES = Path(__file__).parent / "fixtures"

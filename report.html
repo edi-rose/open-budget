@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Finance Report — Cycle 2026-04</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a; color: #e2e8f0;
+      padding: 2rem 1.5rem; max-width: 1100px; margin: 0 auto;
+    }
+    h1 { font-size: 1.6rem; font-weight: 700; color: #f8fafc; }
+    h2 { font-size: 1.1rem; font-weight: 600; color: #94a3b8;
+          text-transform: uppercase; letter-spacing: .06em;
+          margin: 2rem 0 .75rem; }
+    .meta { color: #64748b; font-size: .85rem; margin-top: .25rem; }
+    /* Cards */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr));
+              gap: 1rem; margin-top: 1.5rem; }
+    .card { background: #1e293b; border-radius: 10px; padding: 1.2rem 1.4rem; }
+    .card-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em;
+                   color: #64748b; margin-bottom: .4rem; }
+    .card-value { font-size: 1.7rem; font-weight: 700; color: #f8fafc; }
+    .card-sub { font-size: .8rem; color: #475569; margin-top: .3rem; }
+    /* Tables */
+    .budget-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    .budget-table th {
+      text-align: left; font-weight: 600; color: #64748b;
+      padding: .5rem .75rem; border-bottom: 1px solid #1e293b;
+    }
+    .budget-table td { padding: .55rem .75rem; border-bottom: 1px solid #1e293b22; }
+    .cat-name { max-width: 200px; }
+    .money { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted { color: #64748b; }
+    .pct { text-align: right; color: #94a3b8; width: 52px; }
+    .over { color: #ef4444; font-weight: 600; }
+    /* Bars */
+    .bar-cell { width: 140px; padding-left: 1rem; }
+    .bar-track {
+      height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 4px; transition: width .3s; }
+    /* Dot */
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+            margin-right: .5rem; vertical-align: middle; }
+    /* Chart */
+    .chart-wrap { background: #1e293b; border-radius: 10px; padding: 1.5rem; max-height: 380px; }
+    .empty { color: #475569; font-style: italic; padding: .5rem 0; }
+    section { margin-top: .5rem; }
+    @media (max-width: 600px) {
+      .bar-cell { display: none; }
+      .card-value { font-size: 1.3rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Finance Report — Cycle 2026-04</h1>
+  <p class="meta">Window: 2026-04-18 → 2026-05-18 &nbsp;·&nbsp; Generated: 2026-05-11 05:41 UTC</p>
+
+  
+    <div class="cards">
+      <div class="card">
+        <div class="card-label">Spent</div>
+        <div class="card-value">$2,297.34</div>
+        <div class="card-sub">87 transactions</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Income</div>
+        <div class="card-value">$5,554.82</div>
+        <div class="card-sub">2 transactions</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Net</div>
+        <div class="card-value" style="color:#10b981">$3,257.48</div>
+        <div class="card-sub">&nbsp;</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Cycle progress</div>
+        <div class="card-value">77.4%</div>
+        <div class="card-sub">day 24 of 31 &nbsp;·&nbsp; 7d left</div>
+      </div>
+    </div>
+
+  <h2>Budget</h2>
+  <section>
+    <table class="budget-table">
+      <thead>
+        <tr>
+          <th>Category</th><th>Spent</th><th>Budget</th>
+          <th class="bar-cell">Progress</th><th>%</th><th>Remaining</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="cat-name">Eating Out</td>
+          <td class="money">$737.11</td>
+          <td class="money muted">$400.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#ef4444"></div></div></td>
+          <td class="pct">184%</td>
+          <td class="money over">$-337.11</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Health</td>
+          <td class="money">$256.41</td>
+          <td class="money muted">$150.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#ef4444"></div></div></td>
+          <td class="pct">171%</td>
+          <td class="money over">$-106.41</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Transport</td>
+          <td class="money">$359.20</td>
+          <td class="money muted">$300.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#ef4444"></div></div></td>
+          <td class="pct">120%</td>
+          <td class="money over">$-59.20</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Nightlife</td>
+          <td class="money">$104.88</td>
+          <td class="money muted">$100.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#ef4444"></div></div></td>
+          <td class="pct">105%</td>
+          <td class="money over">$-4.88</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Housing</td>
+          <td class="money">$430.00</td>
+          <td class="money muted">$440.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:97.7%;background:#f59e0b"></div></div></td>
+          <td class="pct">98%</td>
+          <td class="money ">$10.00</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Groceries</td>
+          <td class="money">$233.31</td>
+          <td class="money muted">$350.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:66.7%;background:#6366f1"></div></div></td>
+          <td class="pct">67%</td>
+          <td class="money ">$116.69</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Fees</td>
+          <td class="money">$20.00</td>
+          <td class="money muted">$50.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:40.0%;background:#6366f1"></div></div></td>
+          <td class="pct">40%</td>
+          <td class="money ">$30.00</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Shopping</td>
+          <td class="money">$39.99</td>
+          <td class="money muted">$300.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:13.3%;background:#6366f1"></div></div></td>
+          <td class="pct">13%</td>
+          <td class="money ">$260.01</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Bills</td>
+          <td class="money">$25.00</td>
+          <td class="money muted">$200.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:12.5%;background:#6366f1"></div></div></td>
+          <td class="pct">12%</td>
+          <td class="money ">$175.00</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Travel</td>
+          <td class="money">$0.00</td>
+          <td class="money muted">$200.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:0.0%;background:#6366f1"></div></div></td>
+          <td class="pct">0%</td>
+          <td class="money ">$200.00</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Entertainment</td>
+          <td class="money">$0.00</td>
+          <td class="money muted">$50.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:0.0%;background:#6366f1"></div></div></td>
+          <td class="pct">0%</td>
+          <td class="money ">$50.00</td>
+        </tr>
+        <tr>
+          <td class="cat-name">Gifts & Donations</td>
+          <td class="money">$0.00</td>
+          <td class="money muted">$100.00</td>
+          <td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:0.0%;background:#6366f1"></div></div></td>
+          <td class="pct">0%</td>
+          <td class="money ">$100.00</td>
+        </tr>
+      </tbody>
+    </table></section>
+
+  <h2>Top categories this cycle</h2>
+  <section>
+    <table class="budget-table">
+      <thead><tr><th>Category</th><th>Spent</th><th>%</th><th class="bar-cell"></th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="dot" style="background:#6366f1"></span>Eating Out</td>
+          <td class="money">$737.11</td>
+          <td class="pct">32.1%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:32.1%;background:#6366f1"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#f59e0b"></span>Housing</td>
+          <td class="money">$430.00</td>
+          <td class="pct">18.7%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:18.7%;background:#f59e0b"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#10b981"></span>Transport</td>
+          <td class="money">$359.20</td>
+          <td class="pct">15.6%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:15.6%;background:#10b981"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#ef4444"></span>Health</td>
+          <td class="money">$256.41</td>
+          <td class="pct">11.2%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:11.2%;background:#ef4444"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#3b82f6"></span>Groceries</td>
+          <td class="money">$233.31</td>
+          <td class="pct">10.2%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:10.2%;background:#3b82f6"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#8b5cf6"></span>Nightlife</td>
+          <td class="money">$104.88</td>
+          <td class="pct">4.6%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:4.6%;background:#8b5cf6"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#ec4899"></span>Uncategorised</td>
+          <td class="money">$48.00</td>
+          <td class="pct">2.1%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:2.1%;background:#ec4899"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#14b8a6"></span>Shopping</td>
+          <td class="money">$39.99</td>
+          <td class="pct">1.7%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:1.7%;background:#14b8a6"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#f97316"></span>Bills</td>
+          <td class="money">$25.00</td>
+          <td class="pct">1.1%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:1.1%;background:#f97316"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#84cc16"></span>Gambling</td>
+          <td class="money">$20.00</td>
+          <td class="pct">0.9%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:0.9%;background:#84cc16"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#6366f1"></span>Fees</td>
+          <td class="money">$20.00</td>
+          <td class="pct">0.9%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:0.9%;background:#6366f1"></div>
+            </div>
+          </td>
+        </tr>
+        <tr>
+          <td><span class="dot" style="background:#f59e0b"></span>Professional development</td>
+          <td class="money">$19.44</td>
+          <td class="pct">0.8%</td>
+          <td class="bar-cell">
+            <div class="bar-track">
+              <div class="bar-fill" style="width:0.8%;background:#f59e0b"></div>
+            </div>
+          </td>
+        </tr></tbody>
+    </table></section>
+
+  <h2>6-cycle spend trend</h2>
+  <section>
+    <div class="chart-wrap">
+      <canvas id="trendChart"></canvas>
+    </div>
+    <script>
+    (function() {
+      var ctx = document.getElementById('trendChart').getContext('2d');
+      new Chart(ctx, {
+        type: 'line',
+        data: {"labels": ["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04"], "datasets": [{"label": "Eating Out", "data": [1118.31, 855.32, 723.81, 827.59, 658.16, 737.11], "borderColor": "#6366f1", "backgroundColor": "#6366f122", "tension": 0.3, "fill": false, "pointRadius": 4}, {"label": "Shopping", "data": [730.08, 1236.16, 1693.25, 643.17, 529.46, 39.99], "borderColor": "#f59e0b", "backgroundColor": "#f59e0b22", "tension": 0.3, "fill": false, "pointRadius": 4}, {"label": "Transport", "data": [559.09, 426.92, 525.56, 462.95, 325.01, 359.2], "borderColor": "#10b981", "backgroundColor": "#10b98122", "tension": 0.3, "fill": false, "pointRadius": 4}, {"label": "Groceries", "data": [432.2, 364.64, 456.15, 666.86, 491.47, 233.31], "borderColor": "#ef4444", "backgroundColor": "#ef444422", "tension": 0.3, "fill": false, "pointRadius": 4}, {"label": "Housing", "data": [28.04, 0.0, 0.0, 600.0, 672.0, 430.0], "borderColor": "#3b82f6", "backgroundColor": "#3b82f622", "tension": 0.3, "fill": false, "pointRadius": 4}, {"label": "Travel", "data": [1157.23, 153.54, 0.0, 18.27, 10.15, 0.0], "borderColor": "#8b5cf6", "backgroundColor": "#8b5cf622", "tension": 0.3, "fill": false, "pointRadius": 4}]},
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+          plugins: {
+            legend: { position: 'bottom' },
+            tooltip: {
+              callbacks: {
+                label: function(ctx) {
+                  return ctx.dataset.label + ': $' + ctx.parsed.y.toLocaleString('en-NZ', {minimumFractionDigits:2});
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: {
+                callback: function(v) { return '$' + v.toLocaleString(); }
+              }
+            }
+          }
+        }
+      });
+    })();
+    </script></section>
+
+</body>
+</html>

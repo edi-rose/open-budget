@@ -10,11 +10,8 @@ offline (categorize, spend, budget, validate, export) is exercised.
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
-
-import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def _run(args: list[str], cwd: Path | None = None, env_extra: dict | None = None):
     """Run `python -m finance <args>` and return a CompletedProcess."""
-    import subprocess, os
+    import os
+    import subprocess
 
     env = os.environ.copy()
     # Point the finance package at a fixed project root so config/data loads work.
@@ -97,7 +95,7 @@ def test_categorize_runs_without_error(tmp_path):
 def test_spend_cycle_warns_gracefully_when_no_data(tmp_path):
     """spend cycle with no categorised data should warn, not traceback."""
     # Use a fresh tmp dir with empty config/data so there's nothing categorised.
-    import shutil, os
+    import shutil
 
     # Copy just the config directory (no raw/derived data).
     cfg_src = REPO_ROOT / "config"
@@ -199,3 +197,96 @@ def test_spend_cat_no_crash():
 def test_unknown_subcommand_exits_nonzero():
     result = _run(["not-a-real-command"])
     assert result.returncode != 0
+
+
+# ---------------------------------------------------------------------------
+# --ai flag — argument parsing and graceful degradation
+# ---------------------------------------------------------------------------
+
+
+def test_ai_flag_accepted_by_spend():
+    """--ai is a valid flag on `spend`; without a key it should warn, not crash."""
+    result = _run(["spend", "--ai"], env_extra={"ANTHROPIC_API_KEY": ""})
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_ai_flag_accepted_by_budget():
+    result = _run(["budget", "--ai"], env_extra={"ANTHROPIC_API_KEY": ""})
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_ai_flag_accepted_by_investments():
+    result = _run(["investments", "--ai"], env_extra={"ANTHROPIC_API_KEY": ""})
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_ai_flag_accepted_by_net_worth():
+    result = _run(["net-worth", "--ai"], env_extra={"ANTHROPIC_API_KEY": ""})
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_ai_message_flag_accepted():
+    """-m / --message is accepted alongside --ai."""
+    result = _run(
+        ["spend", "--ai", "-m", "how is my eating out spending?"],
+        env_extra={"ANTHROPIC_API_KEY": ""},
+    )
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_ai_without_key_warns_not_crashes():
+    """When ANTHROPIC_API_KEY is absent, --ai emits a warning and falls through."""
+    result = _run(["spend", "--ai"], env_extra={"ANTHROPIC_API_KEY": ""})
+    assert "Traceback" not in result.stderr
+    # Should emit the "ignored" warning.
+    assert "ANTHROPIC_API_KEY" in result.stdout or "ANTHROPIC_API_KEY" in result.stderr
+
+
+def test_ai_spend_subcommands_accept_flag():
+    """Spot-check that each spend subcommand also accepts --ai."""
+    subcmds = [
+        ["spend", "month", "--ai"],
+        ["spend", "cycle", "--ai"],
+        ["spend", "trend", "--ai"],
+        ["spend", "income", "--ai"],
+    ]
+    for cmd in subcmds:
+        result = _run(cmd, env_extra={"ANTHROPIC_API_KEY": ""})
+        assert result.returncode in (0, 1), f"{cmd} crashed: {result.stderr}"
+        assert "Traceback" not in result.stderr, f"{cmd} raised:\n{result.stderr}"
+
+
+# ---------------------------------------------------------------------------
+# finance debt — smoke tests (no debts configured path)
+# ---------------------------------------------------------------------------
+
+
+def test_debt_command_no_debts_exits_gracefully():
+    """finance debt with empty debts.json should warn and exit 1, not crash."""
+    result = _run(["debt"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_debt_payoff_no_debts_exits_gracefully():
+    """finance debt payoff <name> with empty debts.json should warn, not crash."""
+    result = _run(["debt", "payoff", "Home Loan"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_debt_help_flag():
+    result = _run(["debt", "--help"])
+    assert result.returncode == 0
+    assert "debt" in result.stdout.lower()
+
+
+def test_debt_payoff_help_flag():
+    result = _run(["debt", "payoff", "--help"])
+    assert result.returncode == 0
+    assert "payoff" in result.stdout.lower() or "name" in result.stdout.lower()

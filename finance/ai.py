@@ -1,23 +1,18 @@
-"""Anthropic API integration for category suggestions.
+"""Anthropic API integration — category suggestions and AI commentary.
 
 Uses Claude Haiku via direct HTTP (no `anthropic` SDK dependency to keep
 the install tiny). Set ANTHROPIC_API_KEY in `.env` to enable.
 
-Cost is roughly $0.00025 per merchant suggestion at Haiku 4.5 pricing —
-a full review of 100 merchants is ~$0.025.
+Two public entry points
+-----------------------
+suggest_for_bucket(bucket)
+    Suggest a category for a MerchantBucket during ``finance review --ai``.
+    Cost: ~$0.00025 per merchant.
 
-The suggester returns a dict matching what `review.py` expects:
-
-    {
-        "category":   "Eating Out > Lunch",   # canonical taxonomy path
-        "ignore":     false,                  # true → suggest the ignore flag
-        "pattern":    "pickle.*pie",          # regex hint, optional
-        "confidence": "high" | "medium" | "low",
-        "reasoning":  "one-sentence justification"
-    }
-
-If parsing fails, returns a stub with confidence="low" so the UI still
-renders something useful.
+generate_commentary(context_text, command_hint, custom_message)
+    Generate a plain-English narrative on any CLI output (used by the
+    global ``--ai`` flag on analysis commands).
+    Cost: ~$0.001 per call.
 """
 
 from __future__ import annotations
@@ -28,6 +23,7 @@ import os
 from typing import Any
 
 import requests
+from pathlib import Path
 
 from .categorise import load_taxonomy
 
@@ -38,7 +34,7 @@ ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
 DEFAULT_TIMEOUT = 30.0
 
-SYSTEM_PROMPT = """\
+CATEGORISE_SYSTEM_PROMPT = """\
 You categorise New Zealand bank transactions for a personal finance tool.
 
 Given a merchant name and sample transaction descriptions, you reply with a single JSON object choosing the best category from the user's taxonomy. You may also recommend the `ignore` flag for non-spending transactions (internal transfers, investing platforms like Sharesies/Hatch, KiwiSaver providers).
@@ -49,6 +45,20 @@ Conventions:
 - For ambiguous merchants prefer "medium" or "low" confidence.
 - Return ONLY a JSON object, no prose."""
 
+COMMENTARY_SYSTEM_PROMPT = """\
+You are a personal finance assistant for a New Zealand user. You receive the \
+plain-text output of a personal finance CLI tool and provide a brief, helpful \
+commentary on what the data shows.
+
+Guidelines:
+- Be concise: 3–5 sentences is ideal, never more than 8.
+- Focus on the most actionable or notable insight first.
+- Use NZD amounts as shown ($ prefix). Spell out "dollars" only when clarity demands it.
+- If a custom question is provided, answer it directly first, then add any other key observations.
+- Call out anything unusual, over-budget, or worth attention — but don't manufacture concern where there is none.
+- Tone: friendly and direct, like a financially savvy friend glancing at the numbers.
+- Do NOT repeat the raw data back verbatim; synthesise and interpret it."""
+
 
 def _api_key() -> str | None:
     return os.environ.get("ANTHROPIC_API_KEY") or None
@@ -56,6 +66,17 @@ def _api_key() -> str | None:
 
 def is_enabled() -> bool:
     return bool(_api_key())
+
+
+def _load_user_profile() -> str:
+    """Load User_Profile.md from the project root if it exists."""
+    profile_path = Path(__file__).parent.parent / "User_Profile.md"
+    if profile_path.exists():
+        try:
+            return profile_path.read_text(encoding="utf-8").strip()
+        except Exception as exc:
+            logger.warning("Could not read User_Profile.md: %s", exc)
+    return ""
 
 
 def suggest_for_bucket(bucket) -> dict[str, Any]:
@@ -70,12 +91,13 @@ def suggest_for_bucket(bucket) -> dict[str, Any]:
         )
 
     taxonomy = sorted(load_taxonomy())
-    user_msg = _build_user_message(bucket, taxonomy)
+    profile = _load_user_profile()
+    user_msg = _build_user_message(bucket, taxonomy, profile)
 
     payload = {
         "model": DEFAULT_MODEL,
         "max_tokens": 256,
-        "system": SYSTEM_PROMPT,
+        "system": CATEGORISE_SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": user_msg}],
     }
 
@@ -100,7 +122,7 @@ def suggest_for_bucket(bucket) -> dict[str, Any]:
     return _parse_suggestion(raw_text, taxonomy)
 
 
-def _build_user_message(bucket, taxonomy: list[str]) -> str:
+def _build_user_message(bucket, taxonomy: list[str], profile: str = "") -> str:
     samples = "\n".join(f"  - {s}" for s in bucket.samples) or "  (none)"
     akahu = (
         "Akahu auto-category hints: " + ", ".join(bucket.akahu_categories)
@@ -109,7 +131,10 @@ def _build_user_message(bucket, taxonomy: list[str]) -> str:
     )
     taxo = "\n".join(f"  - {p}" for p in taxonomy)
 
+    profile_section = f"\nUser Profile Context:\n{profile}\n" if profile else ""
+
     return f"""\
+{profile_section}
 Merchant: {bucket.merchant}
 Transactions: {bucket.count}, total spend ${bucket.total_abs:,.2f}
 Sample descriptions:
@@ -171,3 +196,76 @@ def _parse_suggestion(raw_text: str, taxonomy: list[str]) -> dict[str, Any]:
         "confidence": parsed.get("confidence", "medium"),
         "reasoning": parsed.get("reasoning", ""),
     }
+
+
+# ---------------------------------------------------------------------------
+# AI commentary (used by --ai flag on analysis commands)
+# ---------------------------------------------------------------------------
+
+
+def generate_commentary(
+    context_text: str,
+    command_hint: str = "",
+    custom_message: str = "",
+) -> str:
+    """Return a plain-English AI commentary on CLI output.
+
+    Parameters
+    ----------
+    context_text:
+        The plain-text output of a CLI command (from ``console.export_text()``).
+    command_hint:
+        A short label such as ``"finance spend cycle 2026-04"`` that tells the
+        model which command produced the output.
+    custom_message:
+        Optional question or focus supplied via ``-m / --message``.
+
+    Returns the commentary string.
+    Raises ``RuntimeError`` if ANTHROPIC_API_KEY is missing or the API errors.
+    """
+    api_key = _api_key()
+    if not api_key:
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY is not set. Add it to .env to use --ai mode."
+        )
+
+    parts: list[str] = []
+    if command_hint:
+        parts.append(f"Command: {command_hint}")
+
+    profile = _load_user_profile()
+    if profile:
+        parts.append(f"User Profile Context:\n{profile}")
+
+    parts.append(f"Output:\n{context_text.strip()}")
+    if custom_message:
+        parts.append(f"\nQuestion / focus: {custom_message.strip()}")
+    user_msg = "\n".join(parts)
+
+    payload = {
+        "model": DEFAULT_MODEL,
+        "max_tokens": 512,
+        "system": COMMENTARY_SYSTEM_PROMPT,
+        "messages": [{"role": "user", "content": user_msg}],
+    }
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+    }
+
+    response = requests.post(
+        ANTHROPIC_API_URL, headers=headers, json=payload, timeout=DEFAULT_TIMEOUT,
+    )
+    if not response.ok:
+        raise RuntimeError(
+            f"Anthropic API returned {response.status_code}: {response.text[:200]}"
+        )
+
+    data = response.json()
+    text_blocks = [
+        b.get("text", "")
+        for b in data.get("content", [])
+        if b.get("type") == "text"
+    ]
+    return "\n".join(text_blocks).strip()
