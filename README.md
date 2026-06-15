@@ -2,7 +2,7 @@
 
 Local-only Python pipeline that pulls financial data from [Akahu](https://www.akahu.nz/) (a New Zealand open-banking aggregator), stores it as plain JSON on disk, and provides a CLI for spending analysis, budgeting, investments, net-worth tracking, and HTML reports. Optimised for fast AI-driven iteration — every artefact is hand-readable and `git diff`-able.
 
-> **Status:** Actively used. All commands are implemented and tested (153 unit tests, all green). See [`ROADMAP.md`](./ROADMAP.md) for what's next and [`REVIEW.md`](./REVIEW.md) for a recent code review.
+> **Status:** Actively used. All commands are implemented and tested (467 unit tests, all green). See [`ROADMAP.md`](./ROADMAP.md) for what's next and [`REVIEW.md`](./REVIEW.md) for a recent code review.
 
 ---
 
@@ -59,7 +59,14 @@ finance report --month 2026-04                       # calendar month instead
 finance report --output ~/Desktop/april.html         # custom output path
 finance report --no-open                             # write without auto-opening
 
-# 8. Export / validate
+# 8. Savings & goals
+finance savings                    # current-cycle savings summary by bucket
+finance savings cycle 2026-04      # specific cycle
+finance savings trend              # savings rate trend over time
+finance goals                      # progress toward each financial goal
+finance forecast                   # net-worth projection scenarios
+
+# 9. Export / validate
 finance export --from 2026-01-01 --out 2026.csv      # CSV export
 finance validate                                     # check rules against taxonomy
 ```
@@ -78,6 +85,9 @@ finance validate                                     # check rules against taxon
 | `finance net-worth` | Latest net-worth snapshot. `snapshot` (record a new one, prompting for manual balances) and `trend` (over time) subcommands. |
 | `finance debt` | Debt summary: per-debt balance, rate, minimum payment, paid-this-cycle, projected payoff date. `payoff <name>` for a full amortisation drilldown with `--extra` and `--lump` what-ifs. |
 | `finance report` | Generate a self-contained `report.html` with headline cards, budget progress bars, debt section, top-category breakdown, and a 6-cycle spend trend chart. Opens in the browser automatically. |
+| `finance savings` | Savings summary by bucket for the current cycle. Subcommands: `cycle`, `trend`, `bucket`, `goals`, `plan`, `reconcile`. |
+| `finance goals` | Progress toward each configured financial goal. `set` subcommand to add/update goals. |
+| `finance forecast` | Net-worth projection scenarios — base, optimistic, pessimistic — incorporating debt paydown and investment growth. |
 | `finance export` | Export categorised transactions as CSV. Stdout or `--out FILE`. |
 | `finance validate` | Check `config/category_rules.json` against the taxonomy in `config/categories.json`. |
 
@@ -132,6 +142,9 @@ finance-dashboard/
 │   │   ├── budget.py          #   budget status
 │   │   ├── investments.py     #   investments
 │   │   ├── net_worth.py       #   net-worth (snapshot, trend)
+│   │   ├── savings.py         #   savings goals + bucket tracking
+│   │   ├── forecast.py        #   net-worth projection
+│   │   ├── goals.py           #   financial goals
 │   │   ├── export.py          #   export, validate
 │   │   └── report.py          #   report (HTML dashboard)
 │   ├── config.py              # path constants, env loading, pay-cycle helpers
@@ -141,13 +154,21 @@ finance-dashboard/
 │   ├── spending.py            # filters + rollups + trend matrix
 │   ├── budget.py              # period progress + status_for_period
 │   ├── net_worth.py           # snapshot building, totals, trend series, contributions
+│   ├── debt.py                # pure: amortisation, payoff projections, what-ifs
+│   ├── savings.py             # savings tracking — goals, buckets, inflow attribution
+│   ├── transfers.py           # transfer detection + classification rules
+│   ├── buckets.py             # savings bucket state + allocation helpers
+│   ├── forecast.py            # net-worth projection scenarios
+│   ├── goals.py               # financial goal modelling
+│   ├── rollover.py            # pay-cycle budget rollover logic
 │   ├── report_html.py         # pure: data dicts → self-contained HTML string
 │   ├── store.py               # JSON I/O for raw + derived (schema-versioned)
 │   ├── review.py              # interactive merchant review
 │   ├── ai.py                  # Anthropic API integration (optional, for `--ai`)
 │   ├── reporters.py           # `rich` table/kv/JSON/CSV rendering
 │   └── __main__.py            # enables `python -m finance`
-└── tests/                     # 153 unit tests, all pure + fast (~5s)
+├── scripts/                   # one-shot migration utilities
+└── tests/                     # 467 unit tests, all pure + fast (~13s)
 ```
 
 The split is **pure functions in the core modules (`transform`, `spending`, `budget`, `categorise`, `net_worth`, `report_html`); I/O at the edges (`store`, `akahu`, `ai`); thin CLI shims (`cli/`, `reporters`)**. This is what makes the test suite cheap to maintain.
@@ -155,12 +176,12 @@ The split is **pure functions in the core modules (`transform`, `spending`, `bud
 ## Tests & type-checking
 
 ```bash
-pytest          # 153 unit tests
+pytest          # 467 unit tests
 ruff check .    # lint + import order
 mypy            # strict type-checking on transform, spending, budget
 ```
 
-Tests cover `transform`, `categorise`, `spending`, `budget`, `review`, `net_worth`, `store` (schema versioning), and end-to-end CLI smoke tests. Fixtures live in `tests/fixtures/`. All three checks run in CI on Python 3.10 and 3.12 via GitHub Actions.
+Tests cover `transform`, `categorise`, `spending`, `budget`, `review`, `net_worth`, `debt`, `savings`, `transfers`, `buckets`, `forecast`, `goals`, `rollover`, `store` (schema versioning), and end-to-end CLI smoke tests. Fixtures live in `tests/fixtures/`. All three checks run in CI on Python 3.10 and 3.12 via GitHub Actions.
 
 ## Why JSON, not a sheet
 

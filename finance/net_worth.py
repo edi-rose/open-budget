@@ -90,8 +90,22 @@ def update_manual_last_value(name: str, value: float,
 def load_contributions_map(path: Path = CONTRIBUTIONS_MAP_FILE) -> list[dict[str, Any]]:
     """Return contribution map entries (skips _comment entries).
 
+    .. deprecated::
+        Phase 3.2 — ``contributions_map.json`` is no longer used.  Contribution
+        totals are now derived from ``savings.bucket_inflows`` (bucket membership
+        is the authoritative savings signal).  This function is kept only for
+        backward compatibility with external callers; it will be removed in a
+        future cleanup pass.
+
     Each entry: {"account": str, "pattern": str}
     """
+    import warnings
+    warnings.warn(
+        "load_contributions_map is deprecated and will be removed. "
+        "Use savings.bucket_inflows instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     raw = read_json(path)
     if raw is None:
         return []
@@ -103,18 +117,53 @@ def load_contributions_map(path: Path = CONTRIBUTIONS_MAP_FILE) -> list[dict[str
 def load_manual_contributions(path: Path = MANUAL_CONTRIBUTIONS_FILE) -> list[dict[str, Any]]:
     """Return per-cycle contribution ledger entries (skips _comment entries).
 
-    Each entry has at least "cycle_start" and "cycle_end" plus per-account amounts.
+    Supports both schema versions:
+    - v1 (legacy): a JSON array where each element has flat account-name keys.
+    - v2 (current): a JSON object with ``"_schema": 2`` and an ``"entries"``
+      list.  Each entry has ``cycle``, ``owner``, and a ``"buckets"`` sub-dict.
+
+    Returns the list of entries in whichever format is found; callers that
+    consume v1 keys continue to work because v1 entries don't have a
+    ``"buckets"`` key (they're skipped by the savings module which checks for
+    that key).  New callers should branch on ``"buckets" in entry``.
     """
     raw = read_json(path)
     if raw is None:
         return []
-    if not isinstance(raw, list):
-        raise RuntimeError(f"{path} must be a JSON array")
-    return [r for r in raw if isinstance(r, dict) and "cycle_start" in r]
+
+    # v2: dict with "_schema" key and "entries" list
+    if isinstance(raw, dict):
+        if raw.get("_schema") == 2:
+            entries = raw.get("entries", [])
+            return [e for e in entries if isinstance(e, dict) and "cycle_start" in e]
+        raise RuntimeError(
+            f"{path} is a JSON object but not schema v2. "
+            "Run scripts/migrate_contributions_v2.py to migrate."
+        )
+
+    # v1: plain array
+    if isinstance(raw, list):
+        return [r for r in raw if isinstance(r, dict) and "cycle_start" in r]
+
+    raise RuntimeError(f"{path}: unexpected JSON shape (expected list or object)")
 
 
 def ledger_total_for(account: str, entries: list[dict[str, Any]]) -> float:
-    """Sum all non-null contribution amounts for *account* across all ledger cycles."""
+    """Sum all non-null contribution amounts for *account* across all ledger cycles.
+
+    .. deprecated::
+        Phase 3.2 — ``manual_contributions.json`` now uses schema v2 with
+        bucket-keyed entries.  Per-account totals should be computed via
+        ``savings.bucket_inflows`` instead.  This function is kept only for
+        backward compatibility and will be removed in a future cleanup pass.
+    """
+    import warnings
+    warnings.warn(
+        "ledger_total_for is deprecated and will be removed. "
+        "Use savings.bucket_inflows instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     total = 0.0
     for entry in entries:
         val = entry.get(account)
@@ -177,9 +226,24 @@ def contributions_by_account(
 ) -> dict[str, dict[str, Any]]:
     """Scan transactions and compute contribution stats per investment account.
 
+    .. deprecated::
+        Phase 3.2 — ``finance/cli/investments.py`` now derives contribution
+        totals from ``savings.bucket_inflows`` (bucket membership is the
+        authoritative savings signal).  This function is no longer called by
+        any production code.  It is kept only for backward compatibility with
+        external callers and will be removed in a future cleanup pass.
+
+    Schema v2 path (preferred): reads transfer_role == "internal" and
+    transfer_kind == "investment_contrib" / "investment_withdraw" plus
+    counter_account_id to find contributions without regex matching.
+
+    Legacy path (fallback): when a transaction has no transfer_role field
+    (pre-v2 data), falls back to regex matching via contrib_map patterns.
+    A deprecation warning is emitted once per session when the legacy path
+    is used.
+
     If `anchors` is provided ({account_name: {"date": str, "balance": float}}),
-    only transactions strictly after the anchor date are counted. The result
-    includes anchor fields so the caller can compute return-since-anchor.
+    only transactions strictly after the anchor date are counted.
 
     Returns a dict keyed by account name:
         {
@@ -193,17 +257,20 @@ def contributions_by_account(
             "last_date":      str,
         }
     """
+    import warnings
+    warnings.warn(
+        "contributions_by_account is deprecated and will be removed. "
+        "Use savings.bucket_inflows instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     import re
 
     result: dict[str, dict[str, Any]] = {}
+    _legacy_warned: set[str] = set()
 
     for entry in contrib_map:
         account = entry["account"]
-        try:
-            pat = re.compile(entry["pattern"], re.IGNORECASE)
-        except re.error:
-            logger.warning("Invalid pattern in contributions_map for %r: %r", account, entry["pattern"])
-            continue
 
         anchor = (anchors or {}).get(account)
         anchor_date = anchor["date"] if anchor else None
@@ -214,15 +281,53 @@ def contributions_by_account(
         count = 0
         dates: list[str] = []
 
+        # Try to compile regex for legacy fallback
+        legacy_pat: re.Pattern[str] | None = None
+        try:
+            legacy_pat = re.compile(entry["pattern"], re.IGNORECASE)
+        except re.error:
+            logger.warning("Invalid pattern in contributions_map for %r: %r", account, entry["pattern"])
+
         for t in txns:
-            desc = t.get("description") or ""
-            merchant = t.get("merchant") or ""
-            if not pat.search(desc) and not pat.search(merchant):
-                continue
             txn_date = (t.get("date") or "")[:10]
-            # Skip transactions on or before the anchor date
             if anchor_date and txn_date <= anchor_date:
                 continue
+
+            matched = False
+
+            # --- Schema v2 path ---
+            if t.get("transfer_role") is not None:
+                role = t.get("transfer_role")
+                kind = t.get("transfer_kind")
+                counter = t.get("counter_account_id") or ""
+                if role == "internal" and kind in ("investment_contrib", "investment_withdraw"):
+                    # Match if counter_account_id contains the account name
+                    # (or the account name contains the counter_account_id)
+                    if (counter and account and (
+                        account.lower() in counter.lower()
+                        or counter.lower() in account.lower()
+                    )):
+                        matched = True
+
+            # --- Legacy fallback path ---
+            else:
+                if legacy_pat is not None:
+                    desc = t.get("description") or ""
+                    merchant = t.get("merchant") or ""
+                    if legacy_pat.search(desc) or legacy_pat.search(merchant):
+                        matched = True
+                        if account not in _legacy_warned:
+                            logger.warning(
+                                "contributions_by_account: using legacy regex fallback for %r "
+                                "(transaction has no transfer_role — re-run `finance categorize` "
+                                "to upgrade to schema v2)",
+                                account,
+                            )
+                            _legacy_warned.add(account)
+
+            if not matched:
+                continue
+
             amt = float(t.get("amount", 0.0))
             count += 1
             if txn_date:

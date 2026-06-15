@@ -28,7 +28,14 @@ Internal shapes (also documented as JSON in data/raw/):
           "merchant":        "Countdown",
           "amount":          -45.20,           # negative = spend
           "akahu_category":  "Groceries",
-          "fetched_at":      "2026-05-08T..."  # UTC ISO timestamp
+          "fetched_at":      "2026-05-08T...", # UTC ISO timestamp
+
+          # Transfer classification (schema v2) — see finance/transfers.py
+          "transfer_role":       "spend",      # spend | income | internal
+          "transfer_kind":       null,         # only when role == "internal"
+          "counter_account_id":  null,         # other account / counterparty key
+          "transfer_pair_id":    null,         # shared between both legs of a pair
+          "transfer_confidence": "default"     # paired | rule | inferred | default
         }
 """
 
@@ -115,6 +122,7 @@ def normalise_transactions(
         merchant_obj = txn.get("merchant") or {}
         category_obj = txn.get("category") or {}
 
+        amount = round(float(txn.get("amount", 0.0) or 0.0), 2)
         out.append({
             "id": txn.get("_id", ""),
             "date": txn_date.isoformat() if txn_date else "",
@@ -127,9 +135,16 @@ def normalise_transactions(
             "merchant": (
                 merchant_obj.get("name", "") if isinstance(merchant_obj, dict) else ""
             ) or "",
-            "amount": round(float(txn.get("amount", 0.0) or 0.0), 2),
+            "amount": amount,
             "akahu_category": _category_name(category_obj),
             "fetched_at": fetched_at,
+            # Transfer classification (schema v2) — defaults; overwritten by
+            # transfers.classify() after this function returns.
+            "transfer_role": "income" if amount > 0 else "spend",
+            "transfer_kind": None,
+            "counter_account_id": None,
+            "transfer_pair_id": None,
+            "transfer_confidence": "default",
         })
 
     # Stable ordering for clean diffs: oldest first, then by id.

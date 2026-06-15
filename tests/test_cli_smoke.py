@@ -290,3 +290,67 @@ def test_debt_payoff_help_flag():
     result = _run(["debt", "payoff", "--help"])
     assert result.returncode == 0
     assert "payoff" in result.stdout.lower() or "name" in result.stdout.lower()
+
+
+# ---------------------------------------------------------------------------
+# savings command
+# ---------------------------------------------------------------------------
+
+
+def test_savings_help_flag():
+    result = _run(["savings", "--help"])
+    assert result.returncode == 0
+    assert "savings" in result.stdout.lower()
+
+
+def test_savings_subcommand_help_flags():
+    for sub in ("cycle", "trend", "bucket", "reconcile", "goals"):
+        result = _run(["savings", sub, "--help"])
+        assert result.returncode == 0, f"savings {sub} --help failed:\n{result.stderr}"
+        assert "Traceback" not in result.stderr
+
+
+def test_savings_no_data_warns_gracefully():
+    """finance savings with no categorised data should warn and exit cleanly."""
+    result = _run(["savings"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_goals_no_crash():
+    """finance savings goals should list bucket goals without crashing."""
+    result = _run(["savings", "goals"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_trend_no_crash():
+    result = _run(["savings", "trend", "--months", "3"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_bucket_unknown_exits_gracefully():
+    result = _run(["savings", "bucket", "nonexistent-bucket-xyz"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_reconcile_no_crash():
+    result = _run(["savings", "reconcile"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_plan_no_crash():
+    """finance savings plan should render a plan table without crashing."""
+    result = _run(["savings", "plan"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr
+
+
+def test_savings_plan_owner_no_crash():
+    """finance savings plan --owner edi should not crash."""
+    result = _run(["savings", "plan", "--owner", "edi"])
+    assert result.returncode in (0, 1)
+    assert "Traceback" not in result.stderr

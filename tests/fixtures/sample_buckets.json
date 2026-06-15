@@ -1,0 +1,45 @@
+{
+  "_schema": 1,
+  "buckets": [
+    {
+      "id": "emergency_fund",
+      "name": "Emergency Fund",
+      "owners": ["edi"],
+      "accounts": ["Squirrel"],
+      "target": 10000,
+      "deadline": null,
+      "cadence_per_cycle": null,
+      "notes": "3-6 months of expenses"
+    },
+    {
+      "id": "long_term_invest",
+      "name": "Long-term Investing",
+      "owners": ["edi"],
+      "accounts": ["Edi's Sharesies", "Whai Rawa"],
+      "target": null,
+      "deadline": null,
+      "cadence_per_cycle": 500,
+      "notes": "Sharesies + Whai Rawa"
+    },
+    {
+      "id": "tyla_savings",
+      "name": "Tyla Savings",
+      "owners": ["tyla"],
+      "accounts": ["Tyla BNZ Savings 1.7%"],
+      "target": null,
+      "deadline": null,
+      "cadence_per_cycle": null,
+      "notes": ""
+    },
+    {
+      "id": "joint_deposit",
+      "name": "Joint House Deposit",
+      "owners": ["edi", "tyla"],
+      "accounts": ["Squirrel", "Edi's Sharesies", "Tyla BNZ Savings 1.7%"],
+      "target": 150000,
+      "deadline": "2028-06-30",
+      "cadence_per_cycle": null,
+      "notes": "Shared across both owners"
+    }
+  ]
+}

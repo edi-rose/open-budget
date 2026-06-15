@@ -1,0 +1,173 @@
+{
+  "_comment": "Sample savings scenario fixture for test_savings.py. Two owners (edi, tyla), six pay cycles, four buckets, mix of paired/single-leg/ledger contributions.",
+  "buckets": [
+    {
+      "id": "emergency_fund",
+      "name": "Emergency Fund",
+      "owners": ["edi"],
+      "accounts": ["Squirrel"],
+      "target": 10000,
+      "deadline": null,
+      "cadence_per_cycle": 500,
+      "notes": "Edi only"
+    },
+    {
+      "id": "long_term_invest",
+      "name": "Long-term Investing",
+      "owners": ["edi"],
+      "accounts": ["Edi's Sharesies", "Whai Rawa"],
+      "target": null,
+      "deadline": null,
+      "cadence_per_cycle": 500,
+      "notes": "Edi only"
+    },
+    {
+      "id": "tyla_savings",
+      "name": "Tyla Savings",
+      "owners": ["tyla"],
+      "accounts": ["Tyla BNZ Savings"],
+      "target": null,
+      "deadline": null,
+      "cadence_per_cycle": null,
+      "notes": "Tyla only"
+    },
+    {
+      "id": "joint_deposit",
+      "name": "Joint House Deposit",
+      "owners": ["edi", "tyla"],
+      "accounts": ["Squirrel", "Edi's Sharesies", "Tyla BNZ Savings"],
+      "target": 150000,
+      "deadline": null,
+      "cadence_per_cycle": null,
+      "notes": "Shared"
+    }
+  ],
+  "account_map": {
+    "acc_edi_spend":   {"owner": "edi",  "display_name": "Edi Spending",      "role": "spending",   "bucket": null},
+    "acc_edi_shares":  {"owner": "edi",  "display_name": "Edi's Sharesies",   "role": "investment", "bucket": "long_term_invest"},
+    "acc_tyla_spend":  {"owner": "tyla", "display_name": "Tyla Spending",     "role": "spending",   "bucket": null},
+    "acc_tyla_bnz":    {"owner": "tyla", "display_name": "Tyla BNZ Savings",  "role": "savings",    "bucket": "tyla_savings"}
+  },
+  "manual_accounts": [
+    {"name": "Squirrel",  "type": "cash",        "owner": "edi",  "role": "savings",    "bucket": "emergency_fund"},
+    {"name": "Whai Rawa", "type": "investments",  "owner": "edi",  "role": "investment", "bucket": "long_term_invest"}
+  ],
+  "transactions": [
+    {
+      "_comment": "Cycle 2026-01 — Edi → emergency_fund (Squirrel, single-leg rule match)",
+      "id": "t01", "account_id": "acc_edi_spend", "date": "2026-01-20", "amount": -500.0,
+      "description": "Squirrel INTERNET XFR", "merchant": "Squirrel",
+      "owner": "edi", "pay_cycle": "2026-01",
+      "transfer_role": "internal", "transfer_kind": "savings_out",
+      "counter_account_id": "Squirrel", "transfer_confidence": "rule"
+    },
+    {
+      "_comment": "Cycle 2026-01 — Edi → long_term_invest (Sharesies, paired)",
+      "id": "t02", "account_id": "acc_edi_spend", "date": "2026-01-22", "amount": -250.0,
+      "description": "Sharesies", "merchant": "Sharesies",
+      "owner": "edi", "pay_cycle": "2026-01",
+      "transfer_role": "internal", "transfer_kind": "investment_contrib",
+      "counter_account_id": "acc_edi_shares", "transfer_confidence": "paired"
+    },
+    {
+      "_comment": "Cycle 2026-01 — inflow leg of Sharesies (should NOT be counted)",
+      "id": "t03", "account_id": "acc_edi_shares", "date": "2026-01-22", "amount": 250.0,
+      "description": "From Edi Spending", "merchant": "",
+      "owner": "edi", "pay_cycle": "2026-01",
+      "transfer_role": "internal", "transfer_kind": "investment_contrib",
+      "counter_account_id": "acc_edi_spend", "transfer_confidence": "paired"
+    },
+    {
+      "_comment": "Cycle 2026-01 — Tyla → tyla_savings (paired)",
+      "id": "t04", "account_id": "acc_tyla_spend", "date": "2026-01-21", "amount": -800.0,
+      "description": "Transfer to savings", "merchant": "",
+      "owner": "tyla", "pay_cycle": "2026-01",
+      "transfer_role": "internal", "transfer_kind": "savings_out",
+      "counter_account_id": "acc_tyla_bnz", "transfer_confidence": "paired"
+    },
+    {
+      "_comment": "Cycle 2026-01 — inflow leg of Tyla savings (should NOT be counted)",
+      "id": "t05", "account_id": "acc_tyla_bnz", "date": "2026-01-21", "amount": 800.0,
+      "description": "From Tyla Spending", "merchant": "",
+      "owner": "tyla", "pay_cycle": "2026-01",
+      "transfer_role": "internal", "transfer_kind": "savings_in",
+      "counter_account_id": "acc_tyla_spend", "transfer_confidence": "paired"
+    },
+    {
+      "_comment": "Cycle 2026-02 — Edi → emergency_fund",
+      "id": "t06", "account_id": "acc_edi_spend", "date": "2026-02-20", "amount": -1500.0,
+      "description": "Squirrel INTERNET XFR", "merchant": "Squirrel",
+      "owner": "edi", "pay_cycle": "2026-02",
+      "transfer_role": "internal", "transfer_kind": "savings_out",
+      "counter_account_id": "Squirrel", "transfer_confidence": "rule"
+    },
+    {
+      "_comment": "Cycle 2026-02 — Edi → long_term_invest (Whai Rawa, manual-name counter_account)",
+      "id": "t07", "account_id": "acc_edi_spend", "date": "2026-02-21", "amount": -250.0,
+      "description": "Whai Rawa", "merchant": "Whai Rawa",
+      "owner": "edi", "pay_cycle": "2026-02",
+      "transfer_role": "internal", "transfer_kind": "investment_contrib",
+      "counter_account_id": "Whai Rawa", "transfer_confidence": "rule"
+    },
+    {
+      "_comment": "Cycle 2026-02 — Tyla → tyla_savings",
+      "id": "t08", "account_id": "acc_tyla_spend", "date": "2026-02-21", "amount": -600.0,
+      "description": "Savings transfer", "merchant": "",
+      "owner": "tyla", "pay_cycle": "2026-02",
+      "transfer_role": "internal", "transfer_kind": "savings_out",
+      "counter_account_id": "acc_tyla_bnz", "transfer_confidence": "paired"
+    },
+    {
+      "_comment": "Cycle 2026-03 — Edi → emergency_fund",
+      "id": "t09", "account_id": "acc_edi_spend", "date": "2026-03-19", "amount": -2000.0,
+      "description": "Squirrel INTERNET XFR", "merchant": "Squirrel",
+      "owner": "edi", "pay_cycle": "2026-03",
+      "transfer_role": "internal", "transfer_kind": "savings_out",
+      "counter_account_id": "Squirrel", "transfer_confidence": "rule"
+    },
+    {
+      "_comment": "Cycle 2026-03 — Non-savings spend (should not be counted)",
+      "id": "t10", "account_id": "acc_edi_spend", "date": "2026-03-15", "amount": -85.0,
+      "description": "Countdown", "merchant": "Countdown",
+      "owner": "edi", "pay_cycle": "2026-03",
+      "transfer_role": "spend", "transfer_kind": null,
+      "counter_account_id": null, "transfer_confidence": "default"
+    }
+  ],
+  "ledger": [
+    {
+      "_comment": "Cycle 2026-03 — Edi KiwiSaver (no Akahu feed → ledger only)",
+      "cycle_start": "2026-02-20",
+      "cycle_end": "2026-03-19",
+      "cycle": "2026-03",
+      "owner": "edi",
+      "buckets": {
+        "edi_retirement": 446.40
+      }
+    },
+    {
+      "_comment": "Cycle 2026-01 — Edi KiwiSaver (ledger only)",
+      "cycle_start": "2025-12-20",
+      "cycle_end": "2026-01-19",
+      "cycle": "2026-01",
+      "owner": "edi",
+      "buckets": {
+        "edi_retirement": 331.50
+      }
+    }
+  ],
+  "snapshots": [
+    {"date": "2025-12-31", "name": "Squirrel",         "owner": "edi",  "type": "cash",        "balance": 3000.0},
+    {"date": "2025-12-31", "name": "Edi's Sharesies",  "owner": "edi",  "type": "investments", "balance": 10000.0},
+    {"date": "2025-12-31", "name": "Tyla BNZ Savings", "owner": "tyla", "type": "cash",        "balance": 5000.0},
+    {"date": "2026-01-31", "name": "Squirrel",         "owner": "edi",  "type": "cash",        "balance": 3500.0},
+    {"date": "2026-01-31", "name": "Edi's Sharesies",  "owner": "edi",  "type": "investments", "balance": 10280.0},
+    {"date": "2026-01-31", "name": "Tyla BNZ Savings", "owner": "tyla", "type": "cash",        "balance": 5800.0},
+    {"date": "2026-02-28", "name": "Squirrel",         "owner": "edi",  "type": "cash",        "balance": 5000.0},
+    {"date": "2026-02-28", "name": "Edi's Sharesies",  "owner": "edi",  "type": "investments", "balance": 10550.0},
+    {"date": "2026-02-28", "name": "Tyla BNZ Savings", "owner": "tyla", "type": "cash",        "balance": 6400.0},
+    {"date": "2026-03-31", "name": "Squirrel",         "owner": "edi",  "type": "cash",        "balance": 7000.0},
+    {"date": "2026-03-31", "name": "Edi's Sharesies",  "owner": "edi",  "type": "investments", "balance": 10600.0},
+    {"date": "2026-03-31", "name": "Tyla BNZ Savings", "owner": "tyla", "type": "cash",        "balance": 6400.0}
+  ]
+}

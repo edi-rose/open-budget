@@ -70,5 +70,65 @@
     "merchant": {"name": ""},
     "amount": 200.00,
     "category": {}
+  },
+  {
+    "_comment": "Matching debit leg for trans_008 — pair-matching test",
+    "_id": "trans_009",
+    "_account": "acc_test_spending",
+    "date": "2026-05-03",
+    "description": "Internal transfer",
+    "merchant": {"name": ""},
+    "amount": -200.00,
+    "category": {}
+  },
+  {
+    "_comment": "Sharesies investment contribution — rule-based classification test",
+    "_id": "trans_010",
+    "_account": "acc_test_spending",
+    "date": "2026-05-05",
+    "description": "DC- SHARESIES NOMINEE LI Shares",
+    "merchant": {"name": ""},
+    "amount": -250.00,
+    "category": {}
+  },
+  {
+    "_comment": "Dinner out — negative side of reimbursement scenario",
+    "_id": "trans_011",
+    "_account": "acc_test_spending",
+    "date": "2026-05-08",
+    "description": "DINNER WITH ANAHERA",
+    "merchant": {"name": "White House Restaurant"},
+    "amount": -50.00,
+    "category": {}
+  },
+  {
+    "_comment": "Anahera's reimbursement — positive amount, should stay in dead zone (not income)",
+    "_id": "trans_012",
+    "_account": "acc_test_spending",
+    "date": "2026-05-10",
+    "description": "Anahera Acheson 02-0506-0041950-083",
+    "merchant": {"name": ""},
+    "amount": 25.00,
+    "category": {}
+  },
+  {
+    "_comment": "Mortgage payment from spending — debt_payment classification test",
+    "_id": "trans_013",
+    "_account": "acc_test_spending",
+    "date": "2026-05-12",
+    "description": "HOME LOAN PAYMENT",
+    "merchant": {"name": ""},
+    "amount": -2680.00,
+    "category": {}
+  },
+  {
+    "_comment": "Matching credit leg on home-loan liability account — pair-matching for debt_payment",
+    "_id": "trans_014",
+    "_account": "acc_test_home_loan",
+    "date": "2026-05-12",
+    "description": "HOME LOAN PAYMENT",
+    "merchant": {"name": ""},
+    "amount": 2680.00,
+    "category": {}
   }
 ]

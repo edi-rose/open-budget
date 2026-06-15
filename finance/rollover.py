@@ -131,12 +131,23 @@ def load_rollover_config(path: Path = ROLLOVER_CONFIG_FILE) -> RolloverConfig | 
 # ---------------------------------------------------------------------------
 
 
-def _spent_in_cycle(txns: list[dict[str, Any]], cycle: str, category: str) -> float:
-    """Sum spend for *category* in *cycle* (positive = money out)."""
+def _spent_in_cycle(
+    txns: list[dict[str, Any]],
+    cycle: str,
+    category: str,
+    owner: str | None = None,
+) -> float:
+    """Sum spend for *category* in *cycle* (positive = money out).
+
+    If *owner* is given only that owner's transactions are counted, preventing
+    one user's spend from inflating the other's rollover balances.
+    """
     return sum(
         -float(t.get("amount", 0))
         for t in filter_by_pay_cycle(txns, cycle)
-        if is_spend(t) and (t.get("final_category_top") or "") == category
+        if is_spend(t)
+        and (t.get("final_category_top") or "") == category
+        and (owner is None or t.get("owner") == owner)
     )
 
 
@@ -145,6 +156,7 @@ def compute_rollover_balances(
     budgets: dict[str, float],
     config: RolloverConfig,
     current_cycle: str,
+    owner: str | None = None,
 ) -> dict[str, float]:
     """Compute accumulated rollover balances for all configured categories.
 
@@ -164,6 +176,9 @@ def compute_rollover_balances(
     current_cycle:
         The ``YYYY-MM`` label for the cycle we are reporting on — its
         transactions are *excluded* from the balance calculation.
+    owner:
+        When set, only this owner's transactions contribute to spent totals.
+        Prevents one user's spend from distorting the other's rollover balance.
 
     Returns
     -------
@@ -184,7 +199,7 @@ def compute_rollover_balances(
     for cycle in past_cycles:
         for cat, cat_cfg in config.categories.items():
             base = budgets.get(cat, 0.0)
-            spent = _spent_in_cycle(txns, cycle, cat)
+            spent = _spent_in_cycle(txns, cycle, cat, owner=owner)
             delta = base - spent                        # positive = saved, negative = overspent
             new_balance = balances[cat] + delta
 
@@ -209,6 +224,7 @@ def check_condition(
     budgets: dict[str, float],
     prior_cycle: str | None,
     config: RolloverConfig,
+    owner: str | None = None,
 ) -> tuple[bool, str]:
     """Evaluate whether rollover should be applied to the current cycle.
 
@@ -218,6 +234,9 @@ def check_condition(
 
     If *prior_cycle* is ``None`` (no history yet), the condition is
     considered met so the feature doesn't block users on first use.
+
+    If *owner* is given, only that owner's transactions are checked — so one
+    user's overspend doesn't freeze the other's rollover.
     """
     cond = config.condition
 
@@ -227,7 +246,7 @@ def check_condition(
     if cond.type == "no_overspend_in":
         for cat in cond.categories:
             base = budgets.get(cat, 0.0)
-            spent = _spent_in_cycle(txns, prior_cycle, cat)
+            spent = _spent_in_cycle(txns, prior_cycle, cat, owner=owner)
             if spent > base:
                 over_by = round(spent - base, 2)
                 return False, (
@@ -238,12 +257,12 @@ def check_condition(
 
     if cond.type == "overall_surplus":
         # Only count categories that have a budget defined.
-        total_budget = sum(budgets.get(cat, 0.0) for cat in budgets if ":" not in cat)
+        total_budget = sum(budgets.values())
         cycle_txns = filter_by_pay_cycle(txns, prior_cycle)
         total_spent = sum(
             -float(t.get("amount", 0))
             for t in cycle_txns
-            if is_spend(t)
+            if is_spend(t) and (owner is None or t.get("owner") == owner)
         )
         if total_spent > total_budget:
             over_by = round(total_spent - total_budget, 2)

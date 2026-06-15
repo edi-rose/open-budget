@@ -43,12 +43,21 @@ from ..config import load_config, setup_logging
 from .budget import cmd_budget_status
 from .categorise import cmd_categorize, cmd_review
 from .debt import cmd_debt, cmd_debt_payoff
-from .goals import cmd_goals, cmd_goals_set
 from .export import cmd_export, cmd_validate
-from .investments import cmd_investments
 from .forecast import cmd_forecast
+from .goals import cmd_goals, cmd_goals_set
+from .investments import cmd_investments
 from .net_worth import cmd_net_worth, cmd_net_worth_snapshot, cmd_net_worth_trend
 from .report import cmd_report
+from .savings import (
+    cmd_savings,
+    cmd_savings_bucket,
+    cmd_savings_cycle,
+    cmd_savings_goals,
+    cmd_savings_plan,
+    cmd_savings_reconcile,
+    cmd_savings_trend,
+)
 from .spend import (
     cmd_spend_by_category,
     cmd_spend_cat,
@@ -69,10 +78,44 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+_MAIN_EPILOG = """\
+Pipeline:
+  sync         Pull transactions + accounts from Akahu
+  categorize   Apply category and transfer rules to raw transactions
+  review       Walk through uncategorised merchants and assign rules
+               --review-ignored  Re-examine previously ignored merchants
+
+Analysis:
+  spend        Spending by category (default: current pay cycle)
+  budget       Actual vs configured budget limits
+  savings      Bucket inflows, trends, goals, and reconciliation
+  investments  Portfolio breakdown — KiwiSaver, Sharesies
+  net-worth    Net worth snapshot and trend
+  debt         Debt balances, rates, and payoff projections
+  forecast     Net worth projection across scenarios
+  report       Self-contained HTML dashboard
+
+Config & tools:
+  accounts     List connected Akahu accounts
+  validate     Check category rules against the taxonomy
+  export       Export categorised transactions as CSV
+
+Common workflows:
+  After a sync:       finance sync && finance categorize && finance review
+  Daily check:        finance spend && finance budget
+  Full dashboard:     finance report
+  Re-examine ignored: finance review --review-ignored
+
+Run `finance <command> --help` for per-command options and examples.
+"""
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="finance",
         description="Personal finance pipeline: Akahu → JSON → CLI analysis.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_MAIN_EPILOG,
     )
     parser.add_argument("--version", action="version", version=f"finance {__version__}")
     parser.add_argument(
@@ -87,7 +130,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>")
 
     # ---- sync -----------------------------------------------------------
-    p_sync = sub.add_parser("sync", help="Pull transactions + accounts from Akahu.")
+    p_sync = sub.add_parser(
+        "sync",
+        help="Pull transactions + accounts from Akahu.",
+        description=(
+            "Fetch the latest transactions and account balances from Akahu "
+            "and write them to data/raw/. In incremental mode (default) re-fetches "
+            "the last 90 days; use --full for the complete available history."
+        ),
+        epilog="Example:\n  finance sync\n  finance sync --full",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_sync.add_argument("--full", action="store_true",
                         help="Pull all available history (default: last 90 days).")
     p_sync.add_argument("--lookback-days", type=int, default=90,
@@ -101,36 +154,90 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ai_args(p_accounts)
 
     # ---- categorize -----------------------------------------------------
-    p_cat = sub.add_parser("categorize",
-                           help="Apply config/category_rules.json to raw transactions.")
+    p_cat = sub.add_parser(
+        "categorize",
+        help="Apply category and transfer rules to raw transactions.",
+        description=(
+            "Apply config/category_rules.json and config/transfer_rules.json to every "
+            "transaction on disk, then save results to "
+            "data/derived/transactions_categorised.json. "
+            "Run this after `finance sync` or after editing any rules file."
+        ),
+        epilog="Example:\n  finance sync && finance categorize",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_cat.set_defaults(func=cmd_categorize)
 
     # ---- review ---------------------------------------------------------
     p_review = sub.add_parser(
         "review",
-        help="Interactively categorise uncategorised merchants — appends rules to config/category_rules.json.",
+        help="Interactively categorise uncategorised merchants.",
+        description=(
+            "Walk through merchants that have no category rule yet, ordered by total spend "
+            "(highest first). For each merchant, assign a category, mark it as a transfer, "
+            "ignore it, or skip. Rules are written to config/category_rules.json or "
+            "config/transfer_rules.json and applied immediately.\n\n"
+            "Use --review-ignored to re-examine merchants you previously marked as ignored."
+        ),
+        epilog="""\
+Keys during review:
+  <number>          Pick a top-level category (e.g. 3 for Eating Out)
+  <number> <sub>    Pick a sub-category    (e.g. 3 lunch → Eating Out > Lunch)
+  <full path>       Type category directly (e.g. Eating Out > Coffee)
+  t                 Mark as a transfer — prompts for transfer kind
+  i                 Ignore this merchant (excluded from all spend reports)
+  k                 Keep ignoring (--review-ignored mode only)
+  s                 Skip for now
+  q                 Quit and save progress
+
+Examples:
+  finance review
+  finance review --ai
+  finance review --ai --auto-apply-high
+  finance review --review-ignored""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_review.add_argument("--ai", action="store_true",
                           help="Pre-fill suggestions using Claude Haiku via the Anthropic API.")
     p_review.add_argument("--auto-apply-high", action="store_true",
                           help="With --ai: auto-accept any high-confidence suggestion without prompting.")
+    p_review.add_argument("--review-ignored", action="store_true",
+                          help="Review previously ignored merchants and optionally reassign them to a category or transfer.")
     p_review.set_defaults(func=cmd_review)
 
     # ---- spend ----------------------------------------------------------
-    p_spend = sub.add_parser("spend", help="Spending analyses (default: current pay cycle).")
+    p_spend = sub.add_parser(
+        "spend",
+        help="Spending analyses (default: current pay cycle).",
+        epilog="""\
+Examples:
+  finance spend                        # current pay cycle
+  finance spend month 2026-03          # a specific calendar month
+  finance spend cycle 2026-04          # a specific pay cycle
+  finance spend top-merchants --n 20
+  finance spend trend --months 12
+  finance spend cat "Eating Out"
+  finance spend cat "Groceries" --review   # reassign merchants in-session
+  finance spend uncategorised
+  finance spend income""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p_spend.set_defaults(func=cmd_spend_cycle, cycle=None)
+    p_spend.add_argument("--owner", default=None, help="Filter by owner.")
     _add_ai_args(p_spend)
     spend_sub = p_spend.add_subparsers(dest="spend_cmd", required=False, metavar="<analysis>")
 
     sp_month = spend_sub.add_parser("month", help="Calendar-month breakdown.")
     sp_month.add_argument("month", nargs="?", default=None,
                           help="YYYY-MM (default: current month).")
+    sp_month.add_argument("--owner", default=None, help="Filter by owner.")
     sp_month.set_defaults(func=cmd_spend_month)
     _add_ai_args(sp_month)
 
     sp_cycle = spend_sub.add_parser("cycle", help="Pay-cycle (20th–19th) breakdown.")
     sp_cycle.add_argument("cycle", nargs="?", default=None,
                           help="YYYY-MM (default: current pay cycle).")
+    sp_cycle.add_argument("--owner", default=None, help="Filter by owner.")
     sp_cycle.set_defaults(func=cmd_spend_cycle)
     _add_ai_args(sp_cycle)
 
@@ -149,6 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_trend.add_argument("--months", type=int, default=6, help="Cycles back (default 6).")
     sp_trend.add_argument("--calendar", action="store_true",
                           help="Use calendar months instead of pay cycles.")
+    sp_trend.add_argument("--owner", default=None, help="Filter by owner.")
     sp_trend.set_defaults(func=cmd_spend_trend)
     _add_ai_args(sp_trend)
 
@@ -176,18 +284,25 @@ def build_parser() -> argparse.ArgumentParser:
                             help="All history — no date filter.")
     sp_cat_drill.add_argument("--review", action="store_true",
                               help="Interactively recategorise merchants in this category.")
+    sp_cat_drill.add_argument("--owner", default=None, help="Filter by owner.")
     sp_cat_drill.set_defaults(func=cmd_spend_cat)
     _add_ai_args(sp_cat_drill)
 
     # ---- budget ---------------------------------------------------------
     p_budget = sub.add_parser("budget", help="Budget tracking.")
     p_budget.set_defaults(func=cmd_budget_status, cycle=False)
+    p_budget.add_argument("--owner", default=None,
+                          help="Filter to a specific owner (e.g. edi, tyla). "
+                               "Uses per-owner budget keys (e.g. 'Groceries:tyla') "
+                               "when present, falling back to the global amount.")
     _add_ai_args(p_budget)
     budget_sub = p_budget.add_subparsers(dest="budget_cmd", required=False, metavar="<view>")
 
     b_status = budget_sub.add_parser("status", help="Actual vs budget for current period.")
     b_status.add_argument("--cycle", action="store_true",
                           help="Use pay cycle (20th–19th) instead of calendar month.")
+    b_status.add_argument("--owner", default=None,
+                          help="Filter to a specific owner (e.g. edi, tyla).")
     b_status.set_defaults(func=cmd_budget_status)
     _add_ai_args(b_status)
 
@@ -196,12 +311,17 @@ def build_parser() -> argparse.ArgumentParser:
         "investments",
         help="Portfolio breakdown for KiwiSaver and Sharesies.",
     )
+    p_inv.add_argument("--owner", default=None,
+                       help="Filter to a specific owner (e.g. edi, tyla).")
     p_inv.set_defaults(func=cmd_investments)
     _add_ai_args(p_inv)
 
     # ---- net-worth ------------------------------------------------------
     p_nw = sub.add_parser("net-worth", help="Net worth tracking.")
     p_nw.set_defaults(func=cmd_net_worth)
+    p_nw.add_argument("--owner", default=None,
+                      help="Filter to a specific owner (e.g. edi, tyla). "
+                           "Pass 'joint' for joint accounts, or omit for combined view.")
     _add_ai_args(p_nw)
     nw_sub = p_nw.add_subparsers(dest="nw_cmd", required=False, metavar="<view>")
 
@@ -213,6 +333,8 @@ def build_parser() -> argparse.ArgumentParser:
     # snapshot is interactive — no --ai
 
     nw_trend = nw_sub.add_parser("trend", help="Net worth over time.")
+    nw_trend.add_argument("--owner", default=None,
+                          help="Filter to a specific owner (e.g. edi, tyla).")
     nw_trend.set_defaults(func=cmd_net_worth_trend)
     _add_ai_args(nw_trend)
 
@@ -229,14 +351,33 @@ def build_parser() -> argparse.ArgumentParser:
     # ---- validate -------------------------------------------------------
     p_validate = sub.add_parser(
         "validate",
-        help="Check config/category_rules.json against config/categories.json taxonomy.",
+        help="Check category rules against the taxonomy.",
+        description=(
+            "Check every category string in config/category_rules.json against the "
+            "canonical taxonomy in config/categories.json. Prints a warning for each "
+            "unrecognised category path. Useful after editing rules by hand or after "
+            "updating the taxonomy."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_validate.set_defaults(func=cmd_validate)
 
     # ---- report ---------------------------------------------------------
     p_report = sub.add_parser(
         "report",
-        help="Generate a self-contained HTML report (headlines, budget bars, 6-cycle trend).",
+        help="Generate a self-contained HTML dashboard.",
+        description=(
+            "Generate a single self-contained HTML file with spend headlines, budget bars, "
+            "a 6-cycle category trend chart, savings overview, and a net worth projection. "
+            "The file auto-opens in your browser unless --no-open is passed."
+        ),
+        epilog="""\
+Examples:
+  finance report                       # most recent pay cycle, opens browser
+  finance report --cycle 2026-04
+  finance report --month 2026-03
+  finance report --output ~/Desktop/april.html --no-open""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     period_grp_r = p_report.add_mutually_exclusive_group()
     period_grp_r.add_argument("--cycle", dest="cycle_label", metavar="YYYY-MM", default=None,
@@ -256,6 +397,9 @@ def build_parser() -> argparse.ArgumentParser:
         "goals",
         help="Savings goal tracking — progress toward named financial targets.",
     )
+    p_goals.add_argument("--owner", default=None,
+                         help="Show only goals for this owner (e.g. edi, tyla). "
+                              "Includes unscoped goals and shared goals for that owner.")
     p_goals.set_defaults(func=cmd_goals)
     goals_sub = p_goals.add_subparsers(dest="goals_cmd", required=False, metavar="<action>")
 
@@ -272,16 +416,88 @@ def build_parser() -> argparse.ArgumentParser:
                            "account or multiple times for a multi-account goal. "
                            "E.g. --account Squirrel  or  --account KiwiSaver --account 'Whai Rawa'"
                        ))
+    g_set.add_argument("--owners", nargs="+", default=None, metavar="OWNER",
+                       help=(
+                           "Scope this goal to one or more owners. "
+                           "E.g. --owners tyla  or  --owners edi tyla (shared goal). "
+                           "Pass 'none' to clear (unscoped)."
+                       ))
     g_set.add_argument("--deadline", default=None, metavar="YYYY-MM-DD",
                        help="Target completion date. Pass 'none' to clear.")
     g_set.add_argument("--notes", default=None,
                        help="Free-text description.")
     g_set.set_defaults(func=cmd_goals_set)
 
+    # ---- savings ------------------------------------------------------------
+    p_sav = sub.add_parser(
+        "savings",
+        help="Bucket-based savings tracking — inflows, trends, goals, reconciliation.",
+    )
+    p_sav.add_argument("--owner", default=None,
+                       help="Filter to a specific owner (e.g. edi, tyla).")
+    p_sav.add_argument("--verbose", "-v", action="store_true",
+                       help="Show all buckets, including those with zero inflows.")
+    p_sav.set_defaults(func=cmd_savings)
+
+    sav_sub = p_sav.add_subparsers(dest="savings_cmd", required=False, metavar="<view>")
+
+    s_cycle = sav_sub.add_parser("cycle", help="Inflows for a specific pay cycle.")
+    s_cycle.add_argument("cycle", metavar="YYYY-MM", help="Pay cycle label.")
+    s_cycle.add_argument("--owner", default=None, help="Filter by owner.")
+    s_cycle.add_argument("--verbose", "-v", action="store_true",
+                         help="Show all buckets, including zeros.")
+    s_cycle.set_defaults(func=cmd_savings_cycle)
+
+    s_trend = sav_sub.add_parser("trend", help="Per-bucket inflow matrix across N cycles.")
+    s_trend.add_argument("--months", type=int, default=6, metavar="N",
+                         help="Number of pay cycles to include (default 6).")
+    s_trend.add_argument("--owner", default=None, help="Filter by owner.")
+    s_trend.set_defaults(func=cmd_savings_trend)
+
+    s_bucket = sav_sub.add_parser("bucket", help="Drilldown for one savings bucket.")
+    s_bucket.add_argument("name", help="Bucket id or name (case-insensitive).")
+    s_bucket.add_argument("--owner", default=None, help="Filter by owner.")
+    s_bucket.set_defaults(func=cmd_savings_bucket)
+
+    s_recon = sav_sub.add_parser(
+        "reconcile",
+        help="Compare tracked inflows against snapshot balance deltas.",
+    )
+    s_recon.add_argument("--months", type=int, default=3, metavar="N",
+                         help="Number of most-recent month-end snapshots to span (default 3).")
+    s_recon.add_argument("--owner", default=None, help="Filter by owner.")
+    s_recon.set_defaults(func=cmd_savings_reconcile)
+
+    s_goals = sav_sub.add_parser("goals", help="Goal progress for all targeted buckets.")
+    s_goals.add_argument("--owner", default=None, help="Filter by owner.")
+    s_goals.set_defaults(func=cmd_savings_goals)
+
+    s_plan = sav_sub.add_parser(
+        "plan",
+        help="Forward-looking funding plan: required cadence vs configured vs actual.",
+    )
+    s_plan.add_argument("--owner", default=None, help="Filter by owner.")
+    s_plan.add_argument("--months", type=int, default=3, metavar="N",
+                        help="Cycles to average for actual/mo column (default 3).")
+    s_plan.set_defaults(func=cmd_savings_plan)
+
     # ---- debt ---------------------------------------------------------------
     p_debt = sub.add_parser(
         "debt",
         help="Debt tracking — balances, rates, payoff projections.",
+        description=(
+            "Show current balance, interest rate, minimum payment, and projected payoff "
+            "date for every debt in config/debts.json. Balances are pulled live from the "
+            "latest Akahu snapshot when akahu_account_id is set, otherwise the static "
+            "balance field is used."
+        ),
+        epilog="""\
+Examples:
+  finance debt
+  finance debt payoff "Tyla's Student Loan"
+  finance debt payoff "Home Loan" --extra 200
+  finance debt payoff "Home Loan" --lump 5000""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_debt.set_defaults(func=cmd_debt)
     debt_sub = p_debt.add_subparsers(dest="debt_cmd", required=False, metavar="<action>")
@@ -289,6 +505,17 @@ def build_parser() -> argparse.ArgumentParser:
     d_payoff = debt_sub.add_parser(
         "payoff",
         help="Drilldown amortisation schedule for one debt.",
+        description=(
+            "Print an amortisation schedule with yearly balance milestones and a projected "
+            "payoff date. Optionally model what-if scenarios with extra monthly payments "
+            "(--extra) or a one-off lump sum (--lump)."
+        ),
+        epilog="""\
+Examples:
+  finance debt payoff "Tyla's Student Loan"
+  finance debt payoff "Home Loan" --extra 200
+  finance debt payoff "Home Loan" --lump 5000 --extra 100""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     d_payoff.add_argument("name", help="Debt name (from config/debts.json).")
     d_payoff.add_argument(
@@ -304,7 +531,19 @@ def build_parser() -> argparse.ArgumentParser:
     # ---- forecast -----------------------------------------------------------
     p_fc = sub.add_parser(
         "forecast",
-        help="Project net worth forward by scenario (conservative / moderate / aggressive).",
+        help="Project net worth forward by scenario.",
+        description=(
+            "Project net worth forward across three return scenarios "
+            "(conservative / moderate / aggressive), using your current net worth as the "
+            "starting point and your recent savings rate (averaged over --cycles pay cycles) "
+            "as the annual contribution."
+        ),
+        epilog="""\
+Examples:
+  finance forecast
+  finance forecast --years 20 --cycles 3
+  finance forecast --owner edi""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_fc.add_argument("--years", type=int, default=30,
                       help="Projection horizon in years (default 30).")
@@ -366,7 +605,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         if not use_ai:
-            return args.func(args, config)
+            return int(args.func(args, config))
 
         # --ai path --------------------------------------------------------
         # Enable Rich's built-in recording so output keeps flowing to the
@@ -377,11 +616,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not is_enabled():
             from ..reporters import warn as _warn
             _warn("--ai ignored: ANTHROPIC_API_KEY is not set in .env.")
-            return args.func(args, config)
+            return int(args.func(args, config))
 
         _console.record = True
         try:
-            rc = args.func(args, config)
+            rc: int = int(args.func(args, config))
         finally:
             context_text = _console.export_text(clear=True)
             _console.record = False
@@ -392,7 +631,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Build a human-readable label so the model knows which view it's
         # commenting on (e.g. "finance spend cycle 2026-04").
         cmd_parts = ["finance", args.command]
-        for sub_attr in ("spend_cmd", "budget_cmd", "nw_cmd", "goals_cmd", "debt_cmd", "forecast_cmd"):
+        for sub_attr in ("spend_cmd", "budget_cmd", "nw_cmd", "goals_cmd", "savings_cmd", "debt_cmd", "forecast_cmd"):
             val = getattr(args, sub_attr, None)
             if val:
                 cmd_parts.append(val)

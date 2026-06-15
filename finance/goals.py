@@ -38,13 +38,12 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from .config import GOALS_FILE, read_json
-
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -60,6 +59,14 @@ class Goal:
     notes: str = ""
     # Position in the goals array — determines waterfall priority
     priority: int = 0
+    # Optional owner scope. None = unscoped (matches any snapshot row by account
+    # name — today's behaviour, fully backward compatible).
+    # A non-empty list restricts balance lookups to snapshot rows whose `owner`
+    # field is in this list.
+    #   owners=["edi"]           → Edi's accounts only
+    #   owners=["tyla"]          → Tyla's accounts only
+    #   owners=["edi", "tyla"]   → shared goal — sums across both owners
+    owners: list[str] | None = None
 
     @property
     def is_multi_account(self) -> bool:
@@ -73,6 +80,14 @@ class Goal:
     def account_display(self) -> str:
         """Human-readable account label for display."""
         return ", ".join(self.accounts)
+
+    def owner_display(self) -> str:
+        """Human-readable owner label for the goals table."""
+        if not self.owners:
+            return "all"
+        if len(self.owners) > 1:
+            return "shared"
+        return self.owners[0]
 
 
 @dataclass
@@ -232,6 +247,25 @@ def _parse_accounts(entry: dict[str, Any]) -> list[str]:
     return []
 
 
+def _parse_owners(entry: dict[str, Any]) -> list[str] | None:
+    """Extract optional owners list from a goal dict.
+
+    Accepts:
+      - ``"owners": ["edi", "tyla"]``  → ['edi', 'tyla']
+      - ``"owners": "edi"``            → ['edi']
+      - key absent / null              → None  (unscoped — today's behaviour)
+    """
+    if "owners" not in entry or entry["owners"] is None:
+        return None
+    raw = entry["owners"]
+    if isinstance(raw, str):
+        return [raw] if raw else None
+    if isinstance(raw, list):
+        result = [str(o) for o in raw if o]
+        return result if result else None
+    return None
+
+
 def load_goals(path: Path = GOALS_FILE) -> list[Goal]:
     """Return a list of Goal objects from ``config/goals.json``.
 
@@ -260,6 +294,7 @@ def load_goals(path: Path = GOALS_FILE) -> list[Goal]:
                 deadline=date.fromisoformat(deadline_str) if deadline_str else None,
                 notes=str(e.get("notes", "")),
                 priority=idx,
+                owners=_parse_owners(e),
             )
         )
     return goals
@@ -273,10 +308,14 @@ def load_goals(path: Path = GOALS_FILE) -> list[Goal]:
 def current_balance_for_account(
     account_name: str,
     snapshots: list[dict[str, Any]],
+    *,
+    owners: list[str] | None = None,
 ) -> tuple[float, date | None]:
     """Return (latest_balance, snapshot_date) for a single account substring.
 
-    Matching is case-insensitive. Returns ``(0.0, None)`` when no match.
+    Matching is case-insensitive. When *owners* is provided, only snapshot rows
+    whose ``owner`` field is in that list are considered — enabling per-user
+    and shared goal balance lookups.  Returns ``(0.0, None)`` when no match.
     """
     name_lower = account_name.lower()
     matches = sorted(
@@ -284,6 +323,7 @@ def current_balance_for_account(
             (r["date"], float(r["balance"]))
             for r in snapshots
             if name_lower in r.get("name", "").lower()
+            and (owners is None or r.get("owner") in owners)
         ],
         key=lambda x: x[0],
         reverse=True,
@@ -297,16 +337,19 @@ def current_balance_for_account(
 def current_balance_for_accounts(
     accounts: list[str],
     snapshots: list[dict[str, Any]],
+    *,
+    owners: list[str] | None = None,
 ) -> tuple[float, date | None]:
     """Return (sum_of_balances, most_recent_snapshot_date) across all accounts.
 
-    Each account is matched by case-insensitive substring.  The returned date
-    is the most recent snapshot date seen across any of the accounts.
+    Each account is matched by case-insensitive substring.  When *owners* is
+    provided, only snapshot rows for those owners are considered.  The returned
+    date is the most recent snapshot date seen across any of the accounts.
     """
     total = 0.0
     latest: date | None = None
     for acc in accounts:
-        balance, as_of = current_balance_for_account(acc, snapshots)
+        balance, as_of = current_balance_for_account(acc, snapshots, owners=owners)
         total += balance
         if as_of is not None and (latest is None or as_of > latest):
             latest = as_of
@@ -348,7 +391,9 @@ def status_for_goals(
     for g in goals:
         key = _waterfall_key(g)
         if key not in group_raw:
-            group_raw[key] = current_balance_for_accounts(g.accounts, snapshots)
+            group_raw[key] = current_balance_for_accounts(
+                g.accounts, snapshots, owners=g.owners
+            )
 
     # Remaining balance available to allocate within each waterfall group
     group_remaining: dict[str, float] = {k: v[0] for k, v in group_raw.items()}

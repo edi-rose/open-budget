@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -309,41 +309,67 @@ def payments_in_period(
 ) -> float:
     """Sum real paydown transactions for ``debt`` between ``start`` and ``end``.
 
-    Matches each transaction's description against the patterns in
-    ``debt_payments_map`` for this debt's name, then sums the absolute
-    transaction amounts.
+    Schema v2 path (preferred): matches transactions where
+        transfer_role == "internal"
+        transfer_kind in ("debt_payment", "cc_purchase_clearing")
+        counter_account_id matches debt.akahu_account_id or debt.name
+
+    Legacy path (fallback): when a transaction has no transfer_role,
+    falls back to regex matching via debt_payments_map patterns.
 
     Parameters
     ----------
     transactions:      list of categorised transaction dicts (need 'date',
                        'description', 'amount')
-    debt_payments_map: from load_debt_payments_map()
+    debt_payments_map: from load_debt_payments_map() — used for legacy fallback
     debt:              the Debt to look up
     start, end:        ISO date strings (inclusive)
     """
     if debt.auto_deducted:
         return 0.0  # payment never appears as a transaction
 
-    # Find patterns for this debt
-    patterns: list[re.Pattern[str]] = []
+    # Compile legacy fallback patterns (used only when transfer_role absent)
+    legacy_patterns: list[re.Pattern[str]] = []
     for entry in debt_payments_map:
         if entry.get("debt", "") == debt.name:
             try:
-                patterns.append(re.compile(entry["pattern"], re.IGNORECASE))
+                legacy_patterns.append(re.compile(entry["pattern"], re.IGNORECASE))
             except re.error:
                 pass
-
-    if not patterns:
-        return 0.0
 
     total = 0.0
     for txn in transactions:
         txn_date = txn.get("date", "")
         if not (start <= txn_date <= end):
             continue
-        desc = str(txn.get("description", "") or txn.get("merchant", "") or "")
-        if any(p.search(desc) for p in patterns):
+
+        matched = False
+
+        # --- Schema v2 path ---
+        if txn.get("transfer_role") is not None:
+            role = txn.get("transfer_role")
+            kind = txn.get("transfer_kind")
+            counter = txn.get("counter_account_id") or ""
+            if role == "internal" and kind in ("debt_payment", "cc_purchase_clearing"):
+                # Match on akahu_account_id first, then fall back to name substring
+                if debt.akahu_account_id and counter == debt.akahu_account_id:
+                    matched = True
+                elif debt.name and counter and (
+                    debt.name.lower() in counter.lower()
+                    or counter.lower() in debt.name.lower()
+                ):
+                    matched = True
+
+        # --- Legacy fallback path ---
+        else:
+            if legacy_patterns:
+                desc = str(txn.get("description", "") or txn.get("merchant", "") or "")
+                if any(p.search(desc) for p in legacy_patterns):
+                    matched = True
+
+        if matched:
             total += abs(float(txn.get("amount", 0.0)))
+
     return round(total, 2)
 
 

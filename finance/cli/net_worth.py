@@ -8,20 +8,38 @@ from ..config import Config
 from ..reporters import error, fmt_money, info, print_kv, render_table, warn
 
 
+def _filter_rows_by_owner(
+    rows: list[dict],
+    owner: str | None,
+) -> list[dict]:
+    """Return only rows matching *owner* when set; return all rows otherwise."""
+    if not owner:
+        return rows
+    return [r for r in rows if r.get("owner") == owner]
+
+
 def cmd_net_worth(args: argparse.Namespace, config: Config) -> int:
     """Show latest net worth snapshot."""
     from ..net_worth import load_snapshot_series
     from ..store import load_all_balance_snapshots
+
+    owner: str | None = getattr(args, "owner", None)
 
     all_rows = load_all_balance_snapshots()
     if not all_rows:
         warn("No snapshots yet. Run `finance net-worth snapshot` to record your first one.")
         return 1
 
-    series = load_snapshot_series(all_rows)
+    filtered = _filter_rows_by_owner(all_rows, owner)
+    if not filtered:
+        warn(f"No snapshot data for owner '{owner}'.")
+        return 1
+
+    series = load_snapshot_series(filtered)
     latest = series[-1]
 
-    print_kv(f"Net worth — {latest['date']}", {
+    owner_tag = f" [{owner}]" if owner else ""
+    print_kv(f"Net worth{owner_tag} — {latest['date']}", {
         "assets":      fmt_money(latest["total_assets"]),
         "liabilities": fmt_money(latest["total_liabilities"]),
         "net worth":   fmt_money(latest["net_worth"]),
@@ -32,7 +50,7 @@ def cmd_net_worth(args: argparse.Namespace, config: Config) -> int:
         [(t, fmt_money(b)) for t, b in sorted(latest["by_type"].items())],
     )
 
-    date_rows = [r for r in all_rows if r.get("date") == latest["date"]]
+    date_rows = [r for r in filtered if r.get("date") == latest["date"]]
     render_table(
         "Account detail",
         ["account", "type", "owner", "balance", "source"],
@@ -124,16 +142,24 @@ def cmd_net_worth_trend(args: argparse.Namespace, config: Config) -> int:
     from ..net_worth import load_snapshot_series
     from ..store import load_all_balance_snapshots
 
+    owner: str | None = getattr(args, "owner", None)
+
     all_rows = load_all_balance_snapshots()
     if not all_rows:
         warn("No snapshots yet. Run `finance net-worth snapshot` to record your first one.")
         return 1
 
-    series = load_snapshot_series(all_rows)
+    filtered = _filter_rows_by_owner(all_rows, owner)
+    if not filtered:
+        warn(f"No snapshot data for owner '{owner}'.")
+        return 1
+
+    series = load_snapshot_series(filtered)
     if len(series) < 2:
         info("Only one snapshot so far — record more over time to see a trend.")
 
     all_types = sorted({t for s in series for t in s["by_type"]})
+    owner_tag = f" [{owner}]" if owner else ""
 
     columns = ["date", *all_types, "net worth"]
     rows = []
@@ -150,5 +176,5 @@ def cmd_net_worth_trend(args: argparse.Namespace, config: Config) -> int:
         rows.append(row)
         prev_nw = s["net_worth"]
 
-    render_table("Net worth over time", columns, rows)
+    render_table(f"Net worth over time{owner_tag}", columns, rows)
     return 0

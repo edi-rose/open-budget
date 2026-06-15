@@ -1,4 +1,9 @@
-"""CLI commands: investments."""
+"""CLI commands: investments.
+
+Contributions are now computed via the bucket system (savings.bucket_inflows),
+which is the authoritative source as of Phase 3.2–3.3.  The legacy
+contributions_map.json / contributions_by_account path is no longer used here.
+"""
 
 from __future__ import annotations
 
@@ -16,17 +21,17 @@ def _gain_str(gain: float, gain_pct: float) -> str:
 
 
 def cmd_investments(args: argparse.Namespace, config: Config) -> int:
+    from ..buckets import load_buckets
+    from ..config import load_account_map
     from ..net_worth import (
-        contributions_by_account,
-        find_snapshot_anchor,
         first_snapshot_by_account,
-        investment_return_summary,
-        ledger_total_for,
-        load_contributions_map,
         load_manual_accounts,
         load_manual_contributions,
     )
+    from ..savings import bucket_inflows, build_account_to_bucket
     from ..store import load_accounts, load_all_balance_snapshots, load_categorised
+
+    owner: str | None = getattr(args, "owner", None)
 
     accounts = load_accounts()
     inv_types = {"INVESTMENT", "KIWISAVER"}
@@ -41,36 +46,35 @@ def cmd_investments(args: argparse.Namespace, config: Config) -> int:
                 "balance": float(m.get("last_value") or 0),
                 "currency": "NZD",
                 "notes": m.get("notes", ""),
+                "owner": m.get("owner", ""),
                 "refreshed": None,
                 "breakdown": None,
                 "portfolio": None,
             })
 
+    # Filter by owner when requested
+    if owner:
+        inv_accounts = [a for a in inv_accounts if a.get("owner") == owner]
+
     if not inv_accounts:
-        warn("No investment accounts found. Run `finance sync` and check config/manual_balances.json.")
+        warn(
+            f"No investment accounts found{f' for owner {owner!r}' if owner else ''}. "
+            "Run `finance sync` and check config/manual_balances.json."
+        )
         return 1
+
+    # --- Build bucket context ------------------------------------------------
+    buckets = load_buckets()
+    account_map = load_account_map()
+    manual_accounts = load_manual_accounts()
+    account_to_bucket = build_account_to_bucket(buckets, account_map, manual_accounts)
+    bucket_by_id = {b.id: b for b in buckets}
+
+    txns = load_categorised() or []
+    ledger = load_manual_contributions()
 
     all_snap_rows = load_all_balance_snapshots()
     first_snaps = first_snapshot_by_account(all_snap_rows)
-
-    txns = load_categorised()
-    contrib_map = load_contributions_map()
-
-    anchors: dict[str, dict] = {}
-    for entry in contrib_map:
-        acc_name = entry["account"]
-        candidates = [acc_name]
-        for a in inv_accounts:
-            if a["display_name"] == acc_name:
-                if a.get("bank"):
-                    candidates.append(a["bank"])
-                break
-        snap = find_snapshot_anchor(candidates, first_snaps)
-        if snap:
-            anchors[acc_name] = snap
-
-    contrib_stats = contributions_by_account(txns, contrib_map, anchors=anchors)
-    ledger_entries = load_manual_contributions()
 
     for acc in inv_accounts:
         refreshed = (acc.get("refreshed") or "")[:10]
@@ -140,35 +144,66 @@ def cmd_investments(args: argparse.Namespace, config: Config) -> int:
                 port_rows,
             )
 
-        # --- Contributions / return since first snapshot ------------------
+        # --- Contributions via bucket system (Phase 3.2–3.3) --------------
         acc_name = acc["display_name"]
-        stats = contrib_stats.get(acc_name) or contrib_stats.get(acc.get("name", ""))
-        in_contrib_map = any(e["account"] == acc_name for e in contrib_map)
-        ledger_total = (
-            ledger_total_for(acc_name, ledger_entries)
-            if (ledger_entries and in_contrib_map)
-            else 0.0
-        )
+        acc_name_lower = acc_name.lower()
+        bucket_id = account_to_bucket.get(acc_name) or account_to_bucket.get(acc_name_lower)
+        bucket = bucket_by_id.get(bucket_id) if bucket_id else None
 
-        anchor_bal = stats.get("anchor_balance") if stats else None
-        anchor_date = stats.get("anchor_date") if stats else None
-        ret = investment_return_summary(
-            acc["balance"], stats, ledger_total, anchor_bal, anchor_date
-        )
-        if ret:
-            # Format each row value: floats become money strings,
-            # plain strings (date-range notes etc.) pass through.
-            display_rows = []
-            for label, value in ret["rows"]:
-                if isinstance(value, float):
-                    # Gain row gets colour markup; everything else is plain money.
-                    if label.startswith(("Gain", "Return")):
-                        formatted = _gain_str(value, ret["gain_pct"])
-                    else:
-                        formatted = fmt_money(value)
+        if bucket is not None:
+            # All-time inflows for this bucket (Tier 1+2+3)
+            inflows = bucket_inflows(txns, ledger, bucket, account_to_bucket,
+                                     owner=acc.get("owner") or None)
+            total_contributed = inflows["total"]
+
+            if total_contributed > 0 or inflows["count"] > 0:
+                current = acc["balance"]
+                gain = round(current - total_contributed, 2)
+                gain_pct = round(100 * gain / total_contributed, 1) if total_contributed else 0.0
+
+                # If we have a first-snapshot anchor, show return since that date
+                snap_anchor = _find_account_snapshot(acc_name, first_snaps)
+                if snap_anchor and inflows["txn_total"] > 0:
+                    anchor_date = snap_anchor["date"]
+                    anchor_bal = snap_anchor["balance"]
+                    # Post-anchor basis = anchor_balance + contributions since anchor
+                    post_anchor = bucket_inflows(
+                        txns, ledger, bucket, account_to_bucket,
+                        from_=anchor_date,
+                        owner=acc.get("owner") or None,
+                    )
+                    basis = round(anchor_bal + post_anchor["txn_total"], 2)
+                    gain_since = round(current - basis, 2)
+                    gain_pct_since = round(100 * gain_since / basis, 1) if basis else 0.0
+                    display_rows = [
+                        ("Value at anchor", fmt_money(anchor_bal)),
+                        ("Contributed since", fmt_money(post_anchor["txn_total"])),
+                        ("Current value", fmt_money(current)),
+                        (f"Return since {anchor_date}",
+                         _gain_str(gain_since, gain_pct_since)),
+                    ]
+                    render_table(f"Return (since {anchor_date})", ["", ""], display_rows)
                 else:
-                    formatted = str(value)
-                display_rows.append((label, formatted))
-            render_table(ret["title"], ["", ""], display_rows)
+                    display_rows = [
+                        ("Total contributed", fmt_money(total_contributed)),
+                        ("Current value", fmt_money(current)),
+                        ("Gain / loss", _gain_str(gain, gain_pct)),
+                    ]
+                    if inflows["ledger_total"]:
+                        display_rows.insert(1, ("  of which ledger", fmt_money(inflows["ledger_total"])))
+                    render_table("Contributions & return", ["", ""], display_rows)
 
     return 0
+
+
+def _find_account_snapshot(
+    acc_name: str,
+    first_snaps: dict[str, dict],
+) -> dict | None:
+    """Find the earliest snapshot matching this account name (exact or substring)."""
+    name_lower = acc_name.lower()
+    matches = []
+    for snap_name, snap in first_snaps.items():
+        if snap_name.lower() == name_lower or snap_name.lower() in name_lower:
+            matches.append(snap)
+    return min(matches, key=lambda s: s["date"]) if matches else None

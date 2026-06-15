@@ -182,6 +182,90 @@ def derive_savings_rate(
 
 
 # ---------------------------------------------------------------------------
+# Per-bucket savings rate (Phase 3.5)
+# ---------------------------------------------------------------------------
+
+
+def derive_savings_rate_by_bucket(
+    txns: list[dict[str, Any]],
+    ledger: list[dict[str, Any]],
+    *,
+    cycles: int = 2,
+    owner: str | None = None,
+) -> dict[str, Any]:
+    """Return average per-cycle inflow per savings bucket over the last N cycles.
+
+    Uses ``savings.bucket_inflows`` (the authoritative source) rather than
+    hardcoded ``DEFAULT_CONTRIBUTIONS``.  Falls back gracefully to an empty
+    dict when the buckets config is missing.
+
+    Returns::
+
+        {
+            "by_bucket":    {bucket_id: avg_per_cycle},   # positive floats
+            "cycles_used":  int,
+            "cycle_labels": list[str],
+            "total":        float,   # sum across all buckets
+        }
+    """
+    try:
+        from .buckets import load_buckets
+        from .config import load_account_map
+        from .net_worth import load_manual_accounts
+        from .savings import bucket_inflows as _bucket_inflows
+        from .savings import build_account_to_bucket
+    except ImportError:
+        return {"by_bucket": {}, "cycles_used": 0, "cycle_labels": [], "total": 0.0}
+
+    try:
+        buckets = load_buckets()
+        account_map = load_account_map()
+        manual_accounts = load_manual_accounts()
+        account_to_bucket = build_account_to_bucket(buckets, account_map, manual_accounts)
+    except Exception as exc:
+        logger.warning("derive_savings_rate_by_bucket: could not load bucket config: %s", exc)
+        return {"by_bucket": {}, "cycles_used": 0, "cycle_labels": [], "total": 0.0}
+
+    # Determine the last N cycles from the transaction data
+    subset = txns if owner is None else [t for t in txns if t.get("owner") == owner]
+    all_cycles = sorted(
+        {str(t["pay_cycle"]) for t in subset if t.get("pay_cycle")},
+        reverse=True,
+    )
+    selected = all_cycles[:cycles]
+
+    if not selected:
+        return {"by_bucket": {}, "cycles_used": 0, "cycle_labels": [], "total": 0.0}
+
+    # Sum per bucket across the selected cycles, then average
+    bucket_totals: dict[str, float] = {}
+    for cycle_label in selected:
+        for bucket in buckets:
+            # Skip buckets that don't belong to this owner
+            if owner and bucket.owners and owner not in bucket.owners:
+                continue
+            inflows = _bucket_inflows(
+                txns, ledger, bucket, account_to_bucket,
+                cycle=cycle_label, owner=owner,
+            )
+            if inflows["total"]:
+                bucket_totals[bucket.id] = (
+                    bucket_totals.get(bucket.id, 0.0) + inflows["total"]
+                )
+
+    n = len(selected)
+    by_bucket = {bid: round(total / n, 2) for bid, total in bucket_totals.items()}
+    total = round(sum(by_bucket.values()), 2)
+
+    return {
+        "by_bucket":    by_bucket,
+        "cycles_used":  n,
+        "cycle_labels": list(reversed(selected)),  # chronological
+        "total":        total,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Bucket classification
 # ---------------------------------------------------------------------------
 
@@ -443,12 +527,12 @@ def allocation_breakdown(
     _contribs = {**DEFAULT_CONTRIBUTIONS, **(contributions or {})}
     fixed_total = sum(_contribs.get(k, 0.0) for k in ("whai_rawa", "sharesies", "kiwisaver"))
     etf = max(0.0, monthly_savings - fixed_total)
-    cash_residual = max(0.0, monthly_savings - fixed_total - etf)  # always 0 unless savings < fixed
+    # Any surplus above fixed contributions flows entirely to ETF; cash gets no
+    # extra monthly allocation (it accumulates from the bank account balance only).
 
     return {
         "whai_rawa":  _contribs.get("whai_rawa", 0.0),
         "sharesies":  _contribs.get("sharesies", 0.0),
         "kiwisaver":  _contribs.get("kiwisaver", 0.0),
         "global_etf": etf,
-        "cash":       cash_residual,
     }

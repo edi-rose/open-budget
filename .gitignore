@@ -29,5 +29,19 @@ Thumbs.db
 *.log
 logs/
 
+# Generated report (opened in browser; rebuilt on demand)
+report.html
+
+# Personal / AI-session planning artifacts
+User_Profile.md
+FEATURE_RESEARCH.md
+DEBT_PLAN.md
+SAVINGS_DESIGN.md
+SAVINGS_IMPLEMENTATION_PLAN.md
+SAVINGS_REVIEW.md
+
+# Sandbox/CI temp files
+pytest-cache-files-*
+commit.sh
 
 config/

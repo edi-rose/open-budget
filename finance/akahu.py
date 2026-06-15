@@ -15,7 +15,7 @@ from typing import Any
 
 import requests
 
-from .config import Config
+from .config import Config, UserConfig
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class AkahuError(RuntimeError):
 class AkahuClient:
     """Synchronous client for personal-app use (low frequency, single user)."""
 
-    def __init__(self, config: Config, *, timeout: float = 30.0) -> None:
+    def __init__(self, config: Config | UserConfig, *, timeout: float = 30.0) -> None:
         self._config = config
         self._timeout = timeout
         self._session = requests.Session()

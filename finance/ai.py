@@ -20,10 +20,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 import requests
-from pathlib import Path
 
 from .categorise import load_taxonomy
 
@@ -37,11 +37,30 @@ DEFAULT_TIMEOUT = 30.0
 CATEGORISE_SYSTEM_PROMPT = """\
 You categorise New Zealand bank transactions for a personal finance tool.
 
-Given a merchant name and sample transaction descriptions, you reply with a single JSON object choosing the best category from the user's taxonomy. You may also recommend the `ignore` flag for non-spending transactions (internal transfers, investing platforms like Sharesies/Hatch, KiwiSaver providers).
+Given a merchant name and sample transaction descriptions, you reply with a single JSON object choosing the best category from the user's taxonomy.
+
+Transfer role vocabulary (schema v2):
+- "spend"    — money genuinely leaves the household (groceries, rent, dining, subscriptions, …)
+- "income"   — money genuinely enters the household (salary, tax refund, interest earned, …)
+- "internal" — money moves between accounts the household owns; does NOT count as spend or income.
+               Use this for: savings sweeps, investment contributions (Sharesies, Hatch, Whai Rawa,
+               KiwiSaver), debt payments (mortgage, credit card paydown), FX self-transfers (Wise),
+               and settlements between household members.
+
+For "internal" transactions also return transfer_kind (one of: investment_contrib,
+investment_withdraw, debt_payment, cc_purchase_clearing, fx_self, spousal_settle,
+other_internal).
+
+Note: savings_in and savings_out are retired — use other_internal for any savings
+sweep or transfer to/from a savings account; savings classification is determined
+automatically by bucket membership in post-processing.
+
+Legacy `ignore: true` is still accepted as a fallback escape hatch, but prefer
+transfer_role = "internal" with an appropriate transfer_kind.
 
 Conventions:
-- Always match a category exactly from the taxonomy when one fits.
-- For NZ-specific merchants, use local knowledge (e.g. PAK'nSAVE → Groceries, Snapper → Transport > Public transport, Feijoa Kiwi Lim → Sharesies → ignore).
+- Always match a category exactly from the taxonomy when one fits (for spend/income transactions).
+- For NZ-specific merchants, use local knowledge (e.g. PAK'nSAVE → Groceries, Snapper → Transport > Public transport).
 - For ambiguous merchants prefer "medium" or "low" confidence.
 - Return ONLY a JSON object, no prose."""
 
@@ -146,7 +165,9 @@ Taxonomy paths (pick exactly one of these, or set ignore=true):
 
 Reply with JSON of shape:
 {{
-  "category": "<one of the taxonomy paths above, or empty if ignore>",
+  "transfer_role":  "spend" | "income" | "internal",
+  "transfer_kind":  "<only when transfer_role=internal: investment_contrib | investment_withdraw | debt_payment | cc_purchase_clearing | fx_self | spousal_settle | other_internal>",
+  "category": "<one of the taxonomy paths above, or empty if transfer_role=internal>",
   "ignore":   true | false,
   "pattern":  "<optional regex hint, otherwise omit>",
   "confidence": "high" | "medium" | "low",
@@ -176,6 +197,8 @@ def _parse_suggestion(raw_text: str, taxonomy: list[str]) -> dict[str, Any]:
         return {
             "category": "",
             "ignore": False,
+            "transfer_role": None,
+            "transfer_kind": None,
             "pattern": "",
             "confidence": "low",
             "reasoning": f"AI reply was not valid JSON: {raw_text[:120]}",
@@ -183,6 +206,38 @@ def _parse_suggestion(raw_text: str, taxonomy: list[str]) -> dict[str, Any]:
 
     cat = (parsed.get("category") or "").strip()
     ignore = bool(parsed.get("ignore", False))
+
+    # Schema v2: extract transfer_role / transfer_kind
+    transfer_role = parsed.get("transfer_role") or None
+    transfer_kind = parsed.get("transfer_kind") or None
+
+    VALID_ROLES = {"spend", "income", "internal"}
+    # savings_in / savings_out are retired; kept here for backward-compat with
+    # any old AI responses that still return them — we accept and normalise below.
+    VALID_KINDS = {
+        "investment_contrib", "investment_withdraw",
+        "debt_payment", "cc_purchase_clearing", "fx_self", "spousal_settle", "other_internal",
+        # retired — accepted but normalised to other_internal
+        "savings_in", "savings_out",
+    }
+    if transfer_role and transfer_role not in VALID_ROLES:
+        logger.info("AI suggested unknown transfer_role %r — ignoring", transfer_role)
+        transfer_role = None
+    if transfer_kind and transfer_kind not in VALID_KINDS:
+        logger.info("AI suggested unknown transfer_kind %r — ignoring", transfer_kind)
+        transfer_kind = None
+
+    # Normalise retired transfer_kinds to other_internal
+    if transfer_kind in ("savings_in", "savings_out"):
+        logger.debug("AI returned retired transfer_kind %r — normalising to other_internal", transfer_kind)
+        transfer_kind = "other_internal"
+
+    # Legacy: if AI still returns ignore=true but no transfer_role, synthesise internal
+    if ignore and transfer_role is None:
+        transfer_role = "internal"
+        transfer_kind = transfer_kind or "other_internal"
+        logger.debug("AI returned ignore=true (legacy); promoting to transfer_role=internal")
+
     if cat and cat not in set(taxonomy):
         logger.info("AI suggested unknown category %r — flagging confidence=low", cat)
         parsed["confidence"] = "low"
@@ -192,6 +247,8 @@ def _parse_suggestion(raw_text: str, taxonomy: list[str]) -> dict[str, Any]:
     return {
         "category": cat,
         "ignore": ignore,
+        "transfer_role": transfer_role,
+        "transfer_kind": transfer_kind,
         "pattern": (parsed.get("pattern") or "").strip(),
         "confidence": parsed.get("confidence", "medium"),
         "reasoning": parsed.get("reasoning", ""),

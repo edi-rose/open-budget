@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from ..config import Config
 from ..reporters import console, error, info, warn
@@ -16,6 +17,7 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
         cycle_period_progress_from_dates,
         default_period_value,
         load_budgets,
+        period_for_owner,
         status_for_period,
     )
     from ..report_html import build_report
@@ -65,16 +67,18 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
     summary = period_summary(slice_)
 
     # ---- budget rows --------------------------------------------------------
-    budgets, default_period = load_budgets()
+    budgets, default_period, owner_periods = load_budgets()
+    report_owner: str | None = getattr(args, "owner", None)
+    budget_period = period_for_owner(report_owner, default_period, owner_periods)
     budget_rows = status_for_period(
-        txns, budgets, period=period, period_value=period_value
+        txns, budgets, period=budget_period, period_value=period_value, owner=report_owner or ""
     ) if budgets else []
 
     # ---- trend --------------------------------------------------------------
     trend = trend_by_category(txns, months=6, period="cycle", top_level_only=True)
 
     # ---- forecast (optional) ------------------------------------------------
-    forecast_data: dict | None = None
+    forecast_data: dict[str, Any] | None = None
     if not getattr(args, "no_forecast", False):
         try:
             from ..config import CONFIG_DIR
@@ -103,11 +107,11 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
                 # liabilities rather than a static debt figure.
                 _debt_sched = None
                 try:
-                    from ..debt import load_debts, debt_paydown_schedule
+                    from ..debt import debt_paydown_schedule, load_debts
                     _debts_fc = load_debts()
                     if _debts_fc:
                         _latest_fc = all_rows[-1] if all_rows else []
-                        _debt_sched = debt_paydown_schedule(_debts_fc, 30 * 12, _latest_fc)
+                        _debt_sched = debt_paydown_schedule(_debts_fc, 30 * 12, _latest_fc)  # type: ignore[arg-type]
                 except Exception:
                     pass
                 scenarios = projection_scenarios(
@@ -134,24 +138,70 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
         except Exception as exc:
             warn(f"Forecast skipped: {exc}")
 
-    # ---- goals (optional) ---------------------------------------------------
+    # ---- goals — bucket-based (Phase 3.4+) with legacy fallback -------------
     goal_statuses = None
-    goal_snapshots: list = []
+    goal_snapshots: list[Any] = []
+    bucket_goal_statuses: list[dict[str, Any]] = []  # from savings.bucket_progress
     try:
-        from ..goals import load_goals, status_for_goals
         from ..store import load_all_balance_snapshots as _load_snaps
+        goal_snapshots = _load_snaps()
+
+        # Primary: bucket progress (authoritative source)
+        from ..buckets import load_buckets as _load_buckets
+        from ..savings import bucket_progress as _bucket_progress
+        _bkts = _load_buckets()
+        bucket_goal_statuses = [
+            _bucket_progress(b, goal_snapshots)
+            for b in _bkts
+            if b.target is not None
+        ]
+
+        # Legacy fallback: goals.json (kept until file is removed)
+        from ..goals import load_goals, status_for_goals
         goals = load_goals()
         if goals:
-            goal_snapshots = _load_snaps()
             goal_statuses = status_for_goals(goals, goal_snapshots)
     except Exception as exc:
         warn(f"Goals skipped: {exc}")
 
+    # ---- savings reconciliation (optional — requires snapshots) -------------
+    reconcile_rows: list[dict[str, Any]] = []
+    try:
+        from ..buckets import load_buckets as _load_bkts2
+        from ..config import load_account_map
+        from ..net_worth import load_manual_accounts, load_manual_contributions
+        from ..savings import build_account_to_bucket
+        from ..savings import reconcile_with_snapshots as _reconcile
+
+        _r_bkts = _load_bkts2()
+        _r_ledger = load_manual_contributions()
+        # Normalise to v2 format expected by savings module
+        _r_ledger = [e for e in _r_ledger if "buckets" in e] if _r_ledger else []
+        _r_acct_map = load_account_map()
+        _r_manual = load_manual_accounts()
+        _r_a2b = build_account_to_bucket(_r_bkts, _r_acct_map, _r_manual)
+        _r_from = progress.get("start", "")
+        _r_to = progress.get("end", "")
+        if _r_from and _r_to and goal_snapshots:
+            for _rb in _r_bkts:
+                _rr = _reconcile(
+                    txns, _r_ledger, _rb, goal_snapshots,
+                    from_date=_r_from, to_date=_r_to,
+                    account_to_bucket=_r_a2b,
+                )
+                if _rr["snapshot_start"] is not None or _rr["snapshot_end"] is not None:
+                    _rr["bucket_name"] = _rb.name
+                    reconcile_rows.append(_rr)
+    except Exception as exc:
+        warn(f"Savings reconciliation skipped: {exc}")
+
     # ---- debt (always included — empty state shows placeholder) -------------
-    debt_summary_data: dict = {"has_debts": False}
+    debt_summary_data: dict[str, Any] = {"has_debts": False}
     try:
         from ..debt import (
             debt_summary as _debt_summary,
+        )
+        from ..debt import (
             load_debt_payments_map,
             load_debts,
         )
@@ -165,7 +215,7 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
         _c_end = progress.get("end", "")
         debt_summary_data = _debt_summary(
             _debts,
-            _latest_snap,
+            _latest_snap,  # type: ignore[arg-type]
             txns,
             _debt_map,
             cycle_start=_c_start,
@@ -187,6 +237,8 @@ def cmd_report(args: argparse.Namespace, config: Config) -> int:
         goal_statuses=goal_statuses,
         goal_snapshots=goal_snapshots,
         debt_summary_data=debt_summary_data,
+        bucket_goal_statuses=bucket_goal_statuses if bucket_goal_statuses else None,
+        reconcile_rows=reconcile_rows if reconcile_rows else None,
     )
 
     # ---- output -------------------------------------------------------------

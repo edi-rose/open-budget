@@ -47,10 +47,27 @@ def _pct_bar(pct: float, over: bool, on_track: bool) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _income_payments_html(income_txns: list[dict[str, Any]]) -> str:
+    """Render a compact list of individual income payments for the income card."""
+    if not income_txns:
+        return ""
+    rows = ""
+    for p in income_txns:
+        rows += (
+            f'<div class="income-payment">'
+            f'<span class="income-date">{p["date"]}</span>'
+            f'<span class="income-source">{p["source"]}</span>'
+            f'<span class="income-amt">{_fmt(p["amount"])}</span>'
+            f'</div>'
+        )
+    return f'<div class="income-payments">{rows}</div>'
+
+
 def _cards_html(summary: dict[str, Any], progress: dict[str, Any]) -> str:
     t = summary["totals"]
     net_colour = "#10b981" if t["net"] >= 0 else "#ef4444"
     days_left = progress["days_in_period"] - progress["days_elapsed"]
+    income_breakdown = _income_payments_html(summary.get("income_txns", []))
     return f"""
     <div class="cards">
       <div class="card">
@@ -58,10 +75,10 @@ def _cards_html(summary: dict[str, Any], progress: dict[str, Any]) -> str:
         <div class="card-value">{_fmt(t['spend_total'])}</div>
         <div class="card-sub">{t['spend_count']} transactions</div>
       </div>
-      <div class="card">
+      <div class="card income-card">
         <div class="card-label">Income</div>
         <div class="card-value">{_fmt(t['income_total'])}</div>
-        <div class="card-sub">{t['income_count']} transactions</div>
+        {income_breakdown}
       </div>
       <div class="card">
         <div class="card-label">Net</div>
@@ -196,7 +213,7 @@ def _trend_html(trend: dict[str, Any]) -> str:
     }})();
     </script>"""
 
-def _forecast_html(forecast: dict) -> str:
+def _forecast_html(forecast: dict[str, Any]) -> str:
     """Render net worth projection chart + savings-rate summary card.
 
     ``forecast`` shape::
@@ -416,6 +433,173 @@ def _goals_html(goal_statuses: list[Any], snapshots: list[dict[str, Any]]) -> st
     </table>"""
 
 
+def _bucket_goals_html(bucket_goal_statuses: list[dict[str, Any]]) -> str:
+    """Render bucket-based savings goals as a progress table.
+
+    Accepts a list of dicts returned by ``savings.bucket_progress``::
+
+        {
+            "bucket_id": str,
+            "name":      str,
+            "target":    float | None,
+            "deadline":  str | None,          # ISO date string
+            "current":   float,
+            "as_of":     str | None,
+            "pct":       float,
+            "remaining": float,
+            "complete":  bool,
+            "cadence":   float | None,
+            "projected_completion": str | None,
+        }
+    """
+    if not bucket_goal_statuses:
+        return (
+            '<p class="empty">No bucket goals configured — '
+            'add a <code>target</code> to a bucket in <code>config/buckets.json</code>.</p>'
+        )
+
+    rows_html = ""
+    for i, s in enumerate(bucket_goal_statuses):
+        pct = s.get("pct", 0.0)
+        width = min(pct, 100)
+        complete = s.get("complete", False)
+
+        if complete:
+            colour = "#10b981"
+            status_badge = '<span style="color:#10b981;font-weight:600">✓ done</span>'
+        else:
+            colour = "#6366f1"
+            status_badge = '<span style="color:#6366f1;font-weight:600">● active</span>'
+
+        bar = (
+            f'<div class="bar-track" style="width:160px">'
+            f'<div class="bar-fill" style="width:{width:.1f}%;background:{colour}"></div>'
+            f'</div>'
+        )
+
+        deadline_str = s.get("deadline") or "—"
+        as_of_str = s.get("as_of") or "—"
+
+        proj = s.get("projected_completion")
+        if complete:
+            proj_str = '<span style="color:#10b981">done ✓</span>'
+        elif proj:
+            proj_str = proj[:7]  # YYYY-MM
+        else:
+            proj_str = "—"
+
+        cadence = s.get("cadence")
+        remaining = s.get("remaining", 0.0)
+        if cadence and cadence > 0 and remaining > 0:
+            rate_str = _fmt(cadence) + "/mo"
+        else:
+            rate_str = "—"
+
+        name_cell = f"<strong>{s.get('name', s.get('bucket_id', ''))}</strong>"
+        priority_str = f'<span class="muted">#{i + 1}</span>'
+        target = s.get("target") or 0.0
+        current = s.get("current", 0.0)
+
+        rows_html += f"""
+        <tr>
+          <td class="pct">{priority_str}</td>
+          <td class="cat-name">{name_cell}</td>
+          <td>{status_badge}</td>
+          <td class="money">{_fmt(current)}</td>
+          <td class="money muted">{_fmt(target)}</td>
+          <td class="bar-cell" style="width:180px">{bar}</td>
+          <td class="pct" style="color:{colour};font-weight:600">{pct:.0f}%</td>
+          <td class="money muted">{deadline_str}</td>
+          <td class="money">{rate_str}</td>
+          <td class="money muted">{proj_str}</td>
+          <td class="money muted" style="font-size:.8rem">{as_of_str}</td>
+        </tr>"""
+
+    return f"""
+    <table class="budget-table">
+      <thead>
+        <tr>
+          <th>#</th><th>Bucket / Goal</th><th>Status</th><th>Saved</th><th>Target</th>
+          <th class="bar-cell">Progress</th><th>%</th>
+          <th>Deadline</th><th>Cadence/mo</th><th>Projected</th><th>As of</th>
+        </tr>
+      </thead>
+      <tbody>{rows_html}
+      </tbody>
+    </table>"""
+
+
+def _reconcile_html(reconcile_rows: list[dict[str, Any]], period_label: str = "") -> str:
+    """Render savings reconciliation as a compact table.
+
+    Each row is a dict from ``savings.reconcile_with_snapshots``::
+
+        {
+            "bucket_name":      str,
+            "snapshot_start":   float | None,
+            "snapshot_end":     float | None,
+            "snapshot_delta":   float | None,
+            "tracked_inflows":  float,
+            "gap":              float | None,
+            "gap_note":         str,
+        }
+    """
+    if not reconcile_rows:
+        return '<p class="empty">No snapshot data available for reconciliation this cycle.</p>'
+
+    rows_html = ""
+    for r in reconcile_rows:
+        gap = r.get("gap")
+        delta = r.get("snapshot_delta")
+        tracked = r.get("tracked_inflows", 0.0)
+
+        if gap is None:
+            status = "?"
+            colour = "#94a3b8"
+        elif abs(gap) < 0.50:
+            status = "✓"
+            colour = "#10b981"
+        elif gap > 0:
+            status = "▲"
+            colour = "#f59e0b"  # amber — untracked gain (market growth likely)
+        else:
+            status = "⚠"
+            colour = "#ef4444"
+
+        delta_str = _fmt(delta) if delta is not None else "—"
+        tracked_str = _fmt(tracked)
+        gap_str = _fmt(gap) if gap is not None else "—"
+        note = r.get("gap_note", "")
+
+        rows_html += f"""
+        <tr>
+          <td style="color:{colour};font-weight:600;text-align:center">{status}</td>
+          <td class="cat-name"><strong>{r.get('bucket_name', r.get('bucket_id', ''))}</strong></td>
+          <td class="money">{_fmt(float(r['snapshot_start'])) if r.get('snapshot_start') is not None else '—'}</td>
+          <td class="money">{_fmt(float(r['snapshot_end'])) if r.get('snapshot_end') is not None else '—'}</td>
+          <td class="money">{delta_str}</td>
+          <td class="money">{tracked_str}</td>
+          <td class="money" style="color:{colour}">{gap_str}</td>
+          <td class="muted" style="font-size:.8rem">{note}</td>
+        </tr>"""
+
+    return f"""
+    <p class="meta" style="margin-bottom:.5rem">
+      Snapshot delta = balance growth this cycle (contributions + market returns).
+      Gap = delta − tracked inflows. Small gaps are normal (interest, market moves).
+    </p>
+    <table class="budget-table">
+      <thead>
+        <tr>
+          <th></th><th>Bucket</th><th>Start</th><th>End</th>
+          <th>Delta</th><th>Tracked</th><th>Gap</th><th>Note</th>
+        </tr>
+      </thead>
+      <tbody>{rows_html}
+      </tbody>
+    </table>"""
+
+
 def _debts_html(debt_summary: dict[str, Any]) -> str:
     """Render the debt section of the report.
 
@@ -503,14 +687,12 @@ def _debts_html(debt_summary: dict[str, Any]) -> str:
     # Show 30-year monthly projection per debt
     chart_html = ""
     if rows:
-        from .debt import load_debts, debt_paydown_schedule, amortise, resolve_current_balance
+        from .debt import amortise, debt_paydown_schedule, load_debts
 
         # Build datasets — one line per debt, plus total
         debts_list = load_debts()
         if debts_list:
             months = 360  # 30 years
-            labels = [f"Y{m // 12}" if m % 12 == 0 else "" for m in range(months + 1)]
-            labels_json = json.dumps(labels)
 
             datasets = []
             colours = _CAT_COLOURS[:len(debts_list)]
@@ -596,11 +778,21 @@ def build_report(
     goal_statuses: list[Any] | None = None,
     goal_snapshots: list[dict[str, Any]] | None = None,
     debt_summary_data: dict[str, Any] | None = None,
+    bucket_goal_statuses: list[dict[str, Any]] | None = None,
+    reconcile_rows: list[dict[str, Any]] | None = None,
 ) -> str:
     """Return a self-contained HTML string for the finance report.
 
     All arguments are plain Python data — no I/O happens here.
     ``forecast`` is optional; if omitted the projection section is skipped.
+
+    ``bucket_goal_statuses`` (preferred) — list of dicts from
+    ``savings.bucket_progress`` for buckets that have a target.  When
+    provided this takes precedence over the legacy ``goal_statuses`` path.
+
+    ``reconcile_rows`` — list of dicts from ``savings.reconcile_with_snapshots``
+    (one per bucket).  When provided a reconciliation section is appended
+    after the goals section.
     """
     cards = _cards_html(summary, progress)
     budget_section = _budget_html(budget_rows, progress["pct_elapsed"])
@@ -609,11 +801,24 @@ def build_report(
     forecast_section = _forecast_html(forecast) if forecast else ""
     forecast_heading = "<h2>Net worth projection</h2><section>" + forecast_section + "</section>" if forecast else ""
 
-    # Goals section — only shown when goals have been configured
+    # Goals section — bucket-based (preferred) or legacy goals.json fallback
     goals_section = ""
-    if goal_statuses:
+    if bucket_goal_statuses is not None:
+        # Phase 3.4+: bucket progress is the authoritative source
+        goals_html = _bucket_goals_html(bucket_goal_statuses)
+        goals_section = f"\n  <h2>Savings Goals</h2>\n  <section>{goals_html}</section>"
+    elif goal_statuses:
+        # Legacy: GoalStatus objects from goals.json (kept for backward compat)
         goals_html = _goals_html(goal_statuses, goal_snapshots or [])
         goals_section = f"\n  <h2>Savings Goals</h2>\n  <section>{goals_html}</section>"
+
+    # Reconciliation section — shown when snapshot data is available
+    reconcile_section = ""
+    if reconcile_rows is not None:
+        reconcile_section = (
+            f"\n  <h2>Savings reconciliation</h2>\n"
+            f"  <section>{_reconcile_html(reconcile_rows, period_label)}</section>"
+        )
 
     # Debt section — always rendered (shows placeholder when no debts configured)
     _ds = debt_summary_data or {"has_debts": False}
@@ -648,6 +853,15 @@ def build_report(
                    color: #64748b; margin-bottom: .4rem; }}
     .card-value {{ font-size: 1.7rem; font-weight: 700; color: #f8fafc; }}
     .card-sub {{ font-size: .8rem; color: #475569; margin-top: .3rem; }}
+    /* Income card payment breakdown */
+    .income-payments {{ margin-top: .6rem; border-top: 1px solid #334155; padding-top: .5rem; }}
+    .income-payment {{ display: flex; gap: .5rem; align-items: baseline;
+                       font-size: .78rem; padding: .18rem 0; }}
+    .income-date {{ color: #64748b; min-width: 5.5rem; flex-shrink: 0; }}
+    .income-source {{ color: #94a3b8; flex: 1; white-space: nowrap;
+                      overflow: hidden; text-overflow: ellipsis; }}
+    .income-amt {{ color: #10b981; font-weight: 600; white-space: nowrap;
+                   margin-left: auto; padding-left: .5rem; }}
     /* Tables */
     .budget-table {{ width: 100%; border-collapse: collapse; font-size: .9rem; }}
     .budget-table th {{
@@ -688,6 +902,7 @@ def build_report(
   <h2>Budget</h2>
   <section>{budget_section}</section>
   {goals_section}
+  {reconcile_section}
   {debt_section}
 
   <h2>Top categories this cycle</h2>

@@ -28,7 +28,12 @@ from .config import (
     read_json,
     to_calendar_month,
 )
-from .spending import filter_by_calendar_month, filter_by_pay_cycle, is_spend
+from .spending import (
+    filter_by_calendar_month,
+    filter_by_pay_cycle,
+    is_net_category_offset,
+    is_spend,
+)
 
 
 @dataclass
@@ -51,28 +56,49 @@ class BudgetStatus:
 # ---------------------------------------------------------------------------
 
 
-def load_budgets(path: Path = BUDGETS_FILE) -> tuple[dict[str, float], str]:
-    """Return ({category: amount}, default_period).
+def load_budgets(path: Path = BUDGETS_FILE) -> tuple[dict[str, float], str, dict[str, str]]:
+    """Return ({category: amount}, default_period, owner_periods).
 
     Supports per-owner budget keys of the form ``"Groceries:edi": 200``.
     These are included alongside the global keys and can be passed to
     ``status_for_period`` with an *owner* filter.  Global keys (no colon
     suffix) are preserved unchanged so callers that do not need per-owner
     breakdown continue to work without modification.
+
+    Supports per-owner period overrides via ``"_period:owner"`` keys, e.g.
+    ``"_period:tyla": "calendar"``.  The third return value maps owner names
+    to their preferred period string; use :func:`period_for_owner` to resolve.
     """
     raw = read_json(path)
     if raw is None:
-        return {}, "calendar"
+        return {}, "calendar", {}
     if not isinstance(raw, dict):
         raise RuntimeError(f"{path} must be a JSON object")
 
     period = raw.get("_period", "calendar")
+
+    # Parse _period:owner overrides
+    owner_periods: dict[str, str] = {}
+    period_prefix = "_period:"
+    for k, v in raw.items():
+        if k.startswith(period_prefix) and isinstance(v, str):
+            owner = k[len(period_prefix):]
+            if owner:
+                owner_periods[owner] = v
+
     budgets = {
         k: float(v)
         for k, v in raw.items()
         if not k.startswith("_") and isinstance(v, (int, float))
     }
-    return budgets, period
+    return budgets, period, owner_periods
+
+
+def period_for_owner(owner: str | None, default_period: str, owner_periods: dict[str, str]) -> str:
+    """Return the effective period string for *owner*, falling back to *default_period*."""
+    if owner and owner in owner_periods:
+        return owner_periods[owner]
+    return default_period
 
 
 def budgets_for_owner(budgets: dict[str, float], owner: str) -> dict[str, float]:
@@ -114,12 +140,19 @@ def status_for_period(
     *,
     period: str,
     period_value: str,
-    owner: str | None = None,
+    owner: str,
 ) -> list[BudgetStatus]:
     """Compute spent per category for a single period (`calendar` or `cycle`).
 
-    If *owner* is given, only transactions belonging to that owner are counted
-    and the budget amounts are resolved via :func:`budgets_for_owner`.
+    *owner* is required — always pass the specific user whose budget you are
+    computing.  Budget amounts are resolved via :func:`budgets_for_owner` which
+    prefers ``"Category:owner"`` keys and falls back to global ``"Category"``
+    keys.  Only that owner's transactions are counted.
+
+    The ``budgets`` dict passed in should already be the effective (post-rollover)
+    amounts using plain category-name keys (no ``:owner`` suffix) — i.e. the
+    output of :func:`budgets_for_owner` potentially merged with rollover via
+    :func:`~.rollover.effective_budgets_with_rollover`.
     """
     txns_list = list(txns)
     if period == "cycle":
@@ -127,19 +160,24 @@ def status_for_period(
     else:
         slice_ = filter_by_calendar_month(txns_list, period_value)
 
-    effective_budgets = budgets_for_owner(budgets, owner) if owner else {
-        k: v for k, v in budgets.items() if ":" not in k
-    }
+    # budgets is already resolved to plain keys — use it directly.
+    # (Callers that pass the raw dict with ":owner" suffixes still work because
+    #  budgets_for_owner is called by the CLI before reaching here.)
+    effective_budgets = {k: v for k, v in budgets.items() if ":" not in k}
 
     spent_by_cat: dict[str, float] = {cat: 0.0 for cat in effective_budgets}
     for t in slice_:
-        if not is_spend(t):
-            continue
-        if owner and t.get("owner") != owner:
+        if t.get("owner") != owner:
             continue
         top = t.get("final_category_top", "Uncategorised") or "Uncategorised"
-        if top in spent_by_cat:
+        if top not in spent_by_cat:
+            continue
+        if is_spend(t):
             spent_by_cat[top] += -float(t.get("amount", 0.0))
+        elif is_net_category_offset(t):
+            # Payback in a net spending category (e.g. Friend Transfers) offsets
+            # the spend total so the budget row shows the net figure.
+            spent_by_cat[top] -= float(t.get("amount", 0.0))
 
     rows = [
         BudgetStatus(category=cat, budget=effective_budgets[cat], spent=round(spent_by_cat[cat], 2))
@@ -177,7 +215,7 @@ def calendar_period_progress(yyyymm: str, today: date | None = None) -> dict[str
 
 
 def cycle_period_progress(yyyymm: str, today: date | None = None) -> dict[str, Any]:
-    """Pay cycle = 20th of (label_month - 1) → 19th of label_month.
+    """Pay cycle = 19th of (label_month - 1) → 18th of label_month.
 
     Kept as a documented fallback for callers that don't have access to actual
     pay-cycle start/end dates from transaction history.  Prefer
@@ -185,12 +223,12 @@ def cycle_period_progress(yyyymm: str, today: date | None = None) -> dict[str, A
     """
     today = today or date.today()
     year, month = (int(x) for x in yyyymm.split("-"))
-    end = date(year, month, 19)
-    # Start = 20th of previous month
+    end = date(year, month, 18)
+    # Start = 19th of previous month
     if month == 1:
-        start = date(year - 1, 12, 20)
+        start = date(year - 1, 12, 19)
     else:
-        start = date(year, month - 1, 20)
+        start = date(year, month - 1, 19)
     days_in_period = (end - start).days + 1
     if today < start:
         elapsed_days = 0

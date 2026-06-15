@@ -21,13 +21,14 @@ from ..reporters import fmt_money, info, print_kv, render_table, warn
 
 
 def cmd_debt(args: argparse.Namespace, config: Config) -> int:
+    from datetime import date
+
     from ..debt import (
+        debt_summary,
         load_debt_payments_map,
         load_debts,
-        debt_summary,
     )
-    from ..store import load_all_balance_snapshots, load_categorised
-    from datetime import date
+    from ..store import load_categorised, load_latest_balance_snapshot
 
     debts = load_debts()
     if not debts:
@@ -39,8 +40,7 @@ def cmd_debt(args: argparse.Namespace, config: Config) -> int:
         return 1
 
     debt_map = load_debt_payments_map()
-    snapshots = load_all_balance_snapshots()
-    latest_snapshot = snapshots[-1] if snapshots else []
+    latest_snapshot = load_latest_balance_snapshot()
 
     # Determine cycle window
     cycle = current_pay_cycle()
@@ -117,14 +117,13 @@ def cmd_debt(args: argparse.Namespace, config: Config) -> int:
 
 def cmd_debt_payoff(args: argparse.Namespace, config: Config) -> int:
     from ..debt import (
-        load_debts,
-        load_debt_payments_map,
-        resolve_current_balance,
-        months_to_payoff,
         amortise,
+        load_debts,
+        months_to_payoff,
         payoff_date_from_months,
+        resolve_current_balance,
     )
-    from ..store import load_all_balance_snapshots
+    from ..store import load_latest_balance_snapshot
 
     debts = load_debts()
     if not debts:
@@ -139,8 +138,7 @@ def cmd_debt_payoff(args: argparse.Namespace, config: Config) -> int:
              ", ".join(d.name for d in debts))
         return 1
 
-    snapshots = load_all_balance_snapshots()
-    latest_snapshot = snapshots[-1] if snapshots else []
+    latest_snapshot = load_latest_balance_snapshot()
     balance = resolve_current_balance(debt, latest_snapshot)
 
     extra = getattr(args, "extra", 0.0) or 0.0

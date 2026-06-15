@@ -2,13 +2,22 @@
   {
     "_id": "acc_test_spending",
     "name": "Spending",
+    "type": "CHECKING",
     "connection": {"name": "Co-operative Bank"},
     "balance": {"current": 1234.56, "currency": "NZD"}
   },
   {
     "_id": "acc_test_savings",
     "name": "Savings",
+    "type": "SAVINGS",
     "connection": {"name": "Co-operative Bank"},
     "balance": {"current": 7500.00, "currency": "NZD"}
+  },
+  {
+    "_id": "acc_test_home_loan",
+    "name": "Home Loan",
+    "type": "LOAN",
+    "connection": {"name": "ANZ"},
+    "balance": {"current": -412500.00, "currency": "NZD"}
   }
 ]

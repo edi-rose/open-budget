@@ -48,7 +48,7 @@ from .transform import group_transactions_by_month
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 # ---------------------------------------------------------------------------
@@ -215,6 +215,23 @@ def load_all_balance_snapshots() -> list[dict[str, Any]]:
         if records is not None:
             out.extend(records)
     return out
+
+
+def load_latest_balance_snapshot() -> list[dict[str, Any]]:
+    """Return all balance rows from the most recent snapshot file, or [].
+
+    Unlike ``load_all_balance_snapshots`` (which flattens every date into one
+    list), this returns only the rows from the newest dated file — which is
+    what callers that need a point-in-time view (e.g. debt balance lookup)
+    actually want.
+    """
+    if not BALANCES_DIR.exists():
+        return []
+    paths = sorted(BALANCES_DIR.glob("*.json"))
+    if not paths:
+        return []
+    records = _load_records(paths[-1])
+    return records if records is not None else []
 
 
 # ---------------------------------------------------------------------------

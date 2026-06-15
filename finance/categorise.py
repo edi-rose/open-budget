@@ -316,9 +316,35 @@ def assign_pay_cycles_from_salary(
 
 
 def coverage_summary(transactions: list[dict[str, Any]]) -> dict[str, int]:
-    """Count transactions by `category_source`."""
-    counts: dict[str, int] = {"rule": 0, "akahu_map": 0, "akahu": 0, "default": 0, "ignore": 0}
+    """Count transactions by classification source.
+
+    Counts are mutually exclusive and sum to len(transactions):
+
+      internal   — transfer_role == "internal" with confidence "paired" or "rule"
+                   (pair-matched or transfer_rules.json matched; NOT from legacy ignore rules)
+      rule       — category_source == "rule"  (spend/income category assigned by rules)
+      akahu_map  — category_source == "akahu_map"
+      ignore     — category_source == "ignore" (legacy ignore: true rules still in use)
+      akahu      — category_source == "akahu"
+      default    — category_source == "default" (uncategorised)
+    """
+    counts: dict[str, int] = {
+        "internal": 0,
+        "rule": 0,
+        "akahu_map": 0,
+        "akahu": 0,
+        "default": 0,
+        "ignore": 0,
+    }
     for t in transactions:
-        src = t.get("category_source", "default")
-        counts[src] = counts.get(src, 0) + 1
+        # Transfer-classified internals (pair-matched or rule-matched by transfers.py)
+        # take priority over the category_source bucket so they're visible in reporting.
+        if (
+            t.get("transfer_role") == "internal"
+            and t.get("transfer_confidence") in ("paired", "rule")
+        ):
+            counts["internal"] += 1
+        else:
+            src = t.get("category_source", "default")
+            counts[src] = counts.get(src, 0) + 1
     return counts
